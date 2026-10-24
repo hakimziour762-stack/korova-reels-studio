@@ -1,0 +1,61 @@
+name: korova-reels
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: reels
+      POSTGRES_USER: reels
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U reels -d reels"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+
+  web:
+    build: .
+    image: korova-reels:local
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://reels:${POSTGRES_PASSWORD}@db:5432/reels
+      DATA_DIR: /data
+      HOSTNAME: 0.0.0.0
+      PORT: 3000
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    volumes:
+      - reel_data:/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>{if(r.status!==200)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 8s
+      retries: 5
+      start_period: 20s
+
+  worker:
+    image: korova-reels:local
+    restart: unless-stopped
+    command: ["node", "worker/index.mjs"]
+    depends_on:
+      db:
+        condition: service_healthy
+      web:
+        condition: service_started
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://reels:${POSTGRES_PASSWORD}@db:5432/reels
+      DATA_DIR: /data
+    volumes:
+      - reel_data:/data
+
+volumes:
+  postgres_data:
+  reel_data:

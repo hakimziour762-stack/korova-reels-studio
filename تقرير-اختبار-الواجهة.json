@@ -1,0 +1,22 @@
+{
+  "checks": [
+    "desktop renders six demo reels",
+    "today has two populated schedule slots",
+    "next demo slot is 20:00",
+    "issues filter isolates the partial reel",
+    "retry action reaches the demo queue without admin secret",
+    "Arabic search finds the requested match",
+    "pause/resume changes the visual automation state",
+    "manual sync returns a demo confirmation",
+    "mobile has no horizontal overflow",
+    "mobile bottom navigation is visible",
+    "mobile library navigation becomes active",
+    "no browser page errors",
+    "no browser console errors",
+    "no failed network requests"
+  ],
+  "consoleErrors": [],
+  "pageErrors": [],
+  "requestFailures": [],
+  "passed": true
+}

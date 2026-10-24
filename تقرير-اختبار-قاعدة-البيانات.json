@@ -1,0 +1,25 @@
+{
+  "checks": [
+    "schema migrates successfully on PostgreSQL",
+    "scheduler assigns all ready reels without exceeding two per local day",
+    "each scheduled local day contains at most two reels",
+    "first reel publishes to both platforms",
+    "first reel persists two successful publication rows",
+    "second reel becomes partial when only Instagram fails",
+    "retry completes the same reel",
+    "successful Facebook is not published again",
+    "Instagram retry reuses its saved container",
+    "both platforms are published after the targeted retry",
+    "third distinct reel is blocked by the two-per-day cap",
+    "daily cap does not emit another Facebook start",
+    "licensed provider sync inserts verified direct match clips",
+    "second sync cannot duplicate provider keys",
+    "advisory lock prevents a second worker cycle"
+  ],
+  "counters": {
+    "fbStart": 2,
+    "igCreate": 2,
+    "igPublish": 3
+  },
+  "passed": true
+}

@@ -1,0 +1,94 @@
+
+> korova-reels-studio@1.0.0 test
+> node --test tests/*.test.mjs
+
+TAP version 13
+# Subtest: Instagram retry reuses the saved container instead of creating a duplicate
+ok 1 - Instagram retry reuses the saved container instead of creating a duplicate
+  ---
+  duration_ms: 23.176281
+  ...
+# Subtest: only direct HTTPS MP4 assets are accepted; embeds, YouTube and logo assets are not
+ok 2 - only direct HTTPS MP4 assets are accepted; embeds, YouTube and logo assets are not
+  ---
+  duration_ms: 1.247713
+  ...
+# Subtest: match evidence requires two teams, competition and a recent real date
+ok 3 - match evidence requires two teams, competition and a recent real date
+  ---
+  duration_ms: 1.00907
+  ...
+# Subtest: ScoreBat matchup parser extracts teams from scores and versus titles
+ok 4 - ScoreBat matchup parser extracts teams from scores and versus titles
+  ---
+  duration_ms: 1.07844
+  ...
+# Subtest: Highlightly accepts only VERIFIED match clips with complete metadata
+ok 5 - Highlightly accepts only VERIFIED match clips with complete metadata
+  ---
+  duration_ms: 29.987021
+  ...
+# Subtest: ScoreBat accepts a licensed direct MP4 and skips embed-only items without inventing footage
+ok 6 - ScoreBat accepts a licensed direct MP4 and skips embed-only items without inventing footage
+  ---
+  duration_ms: 1.210132
+  ...
+# Subtest: a successful platform is never published again
+ok 7 - a successful platform is never published again
+  ---
+  duration_ms: 0.859112
+  ...
+# Subtest: uncertain network outcomes and stale processing jobs require review instead of blind duplicate publishing
+ok 8 - uncertain network outcomes and stale processing jobs require review instead of blind duplicate publishing
+  ---
+  duration_ms: 0.108359
+  ...
+# Subtest: one successful platform plus one failed platform produces partial, not a new reel
+ok 9 - one successful platform plus one failed platform produces partial, not a new reel
+  ---
+  duration_ms: 0.281002
+  ...
+# Subtest: two successful platforms complete the reel and cancel retries
+ok 10 - two successful platforms complete the reel and cancel retries
+  ---
+  duration_ms: 0.138727
+  ...
+# Subtest: an uncertain sole failure does not schedule an automatic retry
+ok 11 - an uncertain sole failure does not schedule an automatic retry
+  ---
+  duration_ms: 0.147675
+  ...
+# Subtest: exactly two distinct daily slots are required
+ok 12 - exactly two distinct daily slots are required
+  ---
+  duration_ms: 1.682387
+  ...
+# Subtest: Africa/Algiers schedules 12:00 and 20:00 local time
+ok 13 - Africa/Algiers schedules 12:00 and 20:00 local time
+  ---
+  duration_ms: 12.51712
+  ...
+# Subtest: after the second slot, scheduling rolls to the next day
+ok 14 - after the second slot, scheduling rolls to the next day
+  ---
+  duration_ms: 0.850714
+  ...
+# Subtest: timezone conversion handles DST correctly
+ok 15 - timezone conversion handles DST correctly
+  ---
+  duration_ms: 1.500026
+  ...
+# Subtest: daily cap boundaries are local-day boundaries, not rolling 24 hours
+ok 16 - daily cap boundaries are local-day boundaries, not rolling 24 hours
+  ---
+  duration_ms: 0.691208
+  ...
+1..16
+# tests 16
+# suites 0
+# pass 16
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 261.847225

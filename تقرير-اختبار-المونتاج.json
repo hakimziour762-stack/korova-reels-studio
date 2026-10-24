@@ -1,0 +1,17 @@
+{
+  "passed": true,
+  "result": {
+    "renderedUrl": "/api/media/smoke.mp4",
+    "thumbnailUrl": "/api/media/smoke.jpg",
+    "durationSeconds": 8,
+    "width": 1080,
+    "height": 1920,
+    "bytes": 1947650
+  },
+  "metadata": {
+    "duration": 8,
+    "width": 1080,
+    "height": 1920,
+    "hasAudio": true
+  }
+}
