@@ -1,0 +1,149 @@
+name: Organize project files
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  organize:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Restore the original folder structure
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # Normalize names produced by the earlier flat browser upload.
+          if [[ -f "env.example" && ! -f ".env.example" ]]; then mv -- "env.example" ".env.example"; fi
+          if [[ -f "Globals.css" && ! -f "globals.css" ]]; then mv -- "Globals.css" "globals.css"; fi
+          if [[ -f "صفحة.tsx" && ! -f "page.tsx" ]]; then mv -- "صفحة.tsx" "page.tsx"; fi
+          for n in 1 2 3; do
+            if [[ -f "route($n).ts" && ! -f "route ($n).ts" ]]; then mv -- "route($n).ts" "route ($n).ts"; fi
+          done
+
+          move_file() {
+            local source="$1"
+            local destination="$2"
+            if [[ -f "$source" ]]; then
+              if [[ -e "$destination" ]]; then
+                echo "Refusing to overwrite $destination" >&2
+                exit 1
+              fi
+              mkdir -p "$(dirname "$destination")"
+              mv -- "$source" "$destination"
+              echo "$source -> $destination"
+            elif [[ ! -f "$destination" ]]; then
+              echo "Missing both $source and $destination" >&2
+              exit 1
+            fi
+          }
+
+          while IFS='|' read -r source destination; do
+            [[ -z "$source" ]] && continue
+            move_file "$source" "$destination"
+          done <<'MOVES'
+          route.ts|src/app/api/actions/route.ts
+          route (1).ts|src/app/api/dashboard/route.ts
+          route (2).ts|src/app/api/health/route.ts
+          route (3).ts|src/app/api/media/[file]/route.ts
+          globals.css|src/app/globals.css
+          layout.tsx|src/app/layout.tsx
+          page.tsx|src/app/page.tsx
+          dashboard.tsx|src/components/dashboard.tsx
+          service-worker.tsx|src/components/service-worker.tsx
+          index.ts|src/db/index.ts
+          schema.ts|src/db/schema.ts
+          auth.ts|src/lib/auth.ts
+          config.ts|src/lib/config.ts
+          demo-data.ts|src/lib/demo-data.ts
+          slots.ts|src/lib/slots.ts
+          types.ts|src/lib/types.ts
+          icon-192.png|public/icons/icon-192.png
+          icon-512.png|public/icons/icon-512.png
+          manifest.webmanifest|public/manifest.webmanifest
+          sw.js|public/sw.js
+          db-integration.mjs|tests/db-integration.mjs
+          ffmpeg-smoke.mjs|tests/ffmpeg-smoke.mjs
+          meta.test.mjs|tests/meta.test.mjs
+          providers.test.mjs|tests/providers.test.mjs
+          publishing.test.mjs|tests/publishing.test.mjs
+          time.test.mjs|tests/time.test.mjs
+          db.mjs|worker/db.mjs
+          ffmpeg.mjs|worker/ffmpeg.mjs
+          index.mjs|worker/index.mjs
+          meta.mjs|worker/meta.mjs
+          pipeline.mjs|worker/pipeline.mjs
+          providers.mjs|worker/providers.mjs
+          publishing.mjs|worker/publishing.mjs
+          schema.sql|worker/schema.sql
+          time.mjs|worker/time.mjs
+          MOVES
+
+          # These files were absent or misnamed in the flat upload; restore them.
+          if [[ ! -f ".gitignore" ]]; then
+            cat > .gitignore <<'EOF_GITIGNORE'
+          node_modules/
+          .next/
+          .env
+          .env.local
+          data/
+          *.log
+          .DS_Store
+          coverage/
+          *.tsbuildinfo
+          EOF_GITIGNORE
+          fi
+
+          if [[ ! -f ".dockerignore" ]]; then
+            cat > .dockerignore <<'EOF_DOCKERIGNORE'
+          node_modules
+          .next
+          .git
+          .env
+          .env.local
+          data
+          coverage
+          *.log
+          *.tsbuildinfo
+          *.zip
+          .DS_Store
+          EOF_DOCKERIGNORE
+          fi
+
+          # Extra browser-download artifacts are not part of the project.
+          rm -f -- "تحميل" download
+          for n in 1 2 3 4 5 6 7 8 9 10; do rm -f -- "download ($n)"; done
+
+          required=(
+            package.json package-lock.json Dockerfile docker-compose.yml README.md
+            drizzle.config.ts eslint.config.mjs next.config.mjs next-env.d.ts
+            postcss.config.mjs tsconfig.json .env.example .gitignore .dockerignore
+          )
+          for file in "${required[@]}"; do
+            if [[ ! -f "$file" ]]; then
+              echo "Required root file is missing: $file" >&2
+              exit 1
+            fi
+          done
+
+          echo "Folder structure restored successfully."
+          git status --short
+
+      - name: Commit and push the correction
+        shell: bash
+        run: |
+          set -euo pipefail
+          git add -A
+          if git diff --cached --quiet; then
+            echo "The repository is already organized."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Organize project structure"
+          git push origin main
