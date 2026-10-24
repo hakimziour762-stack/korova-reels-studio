@@ -43,6 +43,197 @@ jobs:
             fi
           }
 
+          # Restore this file if the earlier upload instructions removed its flat duplicate.
+          if [[ ! -f "route (1).ts" && ! -f "src/app/api/dashboard/route.ts" ]]; then
+            mkdir -p "$(dirname "src/app/api/dashboard/route.ts")"
+            cat > "src/app/api/dashboard/route.ts" <<'EOF_ROUTE_DASHBOARD'
+          import { desc, inArray } from "drizzle-orm";
+          import { NextResponse } from "next/server";
+          import { getDb, isDemoMode } from "@/db";
+          import { appSettings, jobRuns, publications, reels } from "@/db/schema";
+          import { getDemoDashboard } from "@/lib/demo-data";
+          import { publicSetup, PUBLISH_TIMES, TIMEZONE } from "@/lib/config";
+          import type { ActivityView, DashboardData, PublicationView, ReelView } from "@/lib/types";
+
+          export const dynamic = "force-dynamic";
+
+          function localDay(value: Date | string, timezone: string) {
+            return new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(value));
+          }
+
+          export async function GET() {
+            if (isDemoMode()) return NextResponse.json(getDemoDashboard());
+            try {
+              const db = getDb();
+              const reelRows = await db.select().from(reels).orderBy(desc(reels.createdAt)).limit(40);
+              const publicationRows = reelRows.length
+                ? await db.select().from(publications).where(inArray(publications.reelId, reelRows.map((reel) => reel.id)))
+                : [];
+              const activityRows = await db.select().from(jobRuns).orderBy(desc(jobRuns.startedAt)).limit(10);
+              const settingRows = await db.select().from(appSettings);
+              const settings = Object.fromEntries(settingRows.map((row) => [row.key, row.value]));
+              const today = localDay(new Date(), TIMEZONE);
+
+              const reelViews: ReelView[] = reelRows.map((reel) => ({
+                id: reel.id,
+                provider: reel.provider,
+                title: reel.title,
+                caption: reel.caption,
+                homeTeam: reel.homeTeam,
+                awayTeam: reel.awayTeam,
+                competition: reel.competition,
+                matchAt: reel.matchAt.toISOString(),
+                status: reel.status,
+                rightsConfirmed: reel.rightsConfirmed,
+                licenseNote: reel.licenseNote,
+                scheduledFor: reel.scheduledFor?.toISOString() ?? null,
+                renderedUrl: reel.renderedUrl,
+                thumbnailUrl: reel.thumbnailUrl,
+                durationSeconds: reel.durationSeconds == null ? null : Number(reel.durationSeconds),
+                error: reel.error,
+                attempts: reel.attempts,
+                createdAt: reel.createdAt.toISOString(),
+                publications: publicationRows.filter((pub) => pub.reelId === reel.id).map((pub): PublicationView => ({
+                  platform: pub.platform === "instagram" ? "instagram" : "facebook",
+                  status: (["pending", "processing", "published", "failed", "skipped"].includes(pub.status) ? pub.status : "failed") as PublicationView["status"],
+                  externalId: pub.externalId,
+                  permalink: pub.permalink,
+                  error: pub.error,
+                  attempts: pub.attempts,
+                  publishedAt: pub.publishedAt?.toISOString() ?? null,
+                })),
+              }));
+
+              const activity: ActivityView[] = activityRows.map((row) => ({
+                id: row.id,
+                jobType: row.jobType,
+                status: row.status,
+                details: row.details,
+                startedAt: row.startedAt.toISOString(),
+                finishedAt: row.finishedAt?.toISOString() ?? null,
+              }));
+              const next = reelViews.filter((reel) => reel.scheduledFor && new Date(reel.scheduledFor) > new Date() && ["ready", "scheduled", "partial"].includes(reel.status)).sort((a, b) => +new Date(a.scheduledFor!) - +new Date(b.scheduledFor!))[0];
+              const data: DashboardData = {
+                demo: false,
+                paused: settings.publishing_paused === "1",
+                timezone: TIMEZONE,
+                publishTimes: PUBLISH_TIMES.length === 2 ? PUBLISH_TIMES : ["12:00", "20:00"],
+                lastSyncAt: activity.find((row) => row.jobType === "sync")?.finishedAt ?? null,
+                nextSlot: next?.scheduledFor ?? null,
+                stats: {
+                  publishedToday: publicationRows.filter((pub) => pub.status === "published" && pub.publishedAt && localDay(pub.publishedAt, TIMEZONE) === today && pub.platform === "facebook").length,
+                  ready: reelViews.filter((reel) => reel.status === "ready").length,
+                  scheduled: reelViews.filter((reel) => reel.status === "scheduled" || (reel.scheduledFor && new Date(reel.scheduledFor) > new Date() && reel.status === "ready")).length,
+                  issues: reelViews.filter((reel) => ["failed", "partial"].includes(reel.status)).length,
+                },
+                reels: reelViews,
+                activity,
+                setup: {
+                  ...publicSetup(),
+                  ffmpeg: settings.ffmpeg_ok == null ? null : settings.ffmpeg_ok === "1",
+                },
+              };
+              return NextResponse.json(data, { headers: { "Cache-Control": "no-store" } });
+            } catch (error) {
+              return NextResponse.json({ error: error instanceof Error ? error.message : "Database unavailable", hint: "شغّل خدمة worker مرة واحدة لإنشاء الجداول، وتحقق من DATABASE_URL." }, { status: 503 });
+            }
+          }
+          EOF_ROUTE_DASHBOARD
+          fi
+
+          # Restore this file if the earlier upload instructions removed its flat duplicate.
+          if [[ ! -f "route (2).ts" && ! -f "src/app/api/health/route.ts" ]]; then
+            mkdir -p "$(dirname "src/app/api/health/route.ts")"
+            cat > "src/app/api/health/route.ts" <<'EOF_ROUTE_HEALTH'
+          import { sql } from "drizzle-orm";
+          import { NextResponse } from "next/server";
+          import { getDb, hasDatabase, isDemoMode } from "@/db";
+          import { publicSetup } from "@/lib/config";
+
+          export const dynamic = "force-dynamic";
+
+          export async function GET() {
+            let database = false;
+            let error: string | null = null;
+            if (isDemoMode()) database = true;
+            else if (hasDatabase()) {
+              try { await getDb().execute(sql`select 1`); database = true; }
+              catch (caught) { error = caught instanceof Error ? caught.message : "database error"; }
+            }
+            const setup = publicSetup();
+            const ready = database && (isDemoMode() || (setup.publicHttps && setup.rightsConfirmed));
+            return NextResponse.json({ status: ready ? "ok" : "degraded", demo: isDemoMode(), database, error, setup: { publicHttps: setup.publicHttps, rightsConfirmed: setup.rightsConfirmed, facebook: setup.facebook, instagram: setup.instagram } }, { status: ready ? 200 : 503, headers: { "Cache-Control": "no-store" } });
+          }
+          EOF_ROUTE_HEALTH
+          fi
+
+          # Restore this file if the earlier upload instructions removed its flat duplicate.
+          if [[ ! -f "route (3).ts" && ! -f "src/app/api/media/[file]/route.ts" ]]; then
+            mkdir -p "$(dirname "src/app/api/media/[file]/route.ts")"
+            cat > "src/app/api/media/[file]/route.ts" <<'EOF_ROUTE_MEDIA'
+          import { createReadStream } from "node:fs";
+          import { stat } from "node:fs/promises";
+          import { Readable } from "node:stream";
+          import path from "node:path";
+          import { NextRequest, NextResponse } from "next/server";
+
+          export const dynamic = "force-dynamic";
+          const SAFE_FILE = /^[a-zA-Z0-9_-]+\.(mp4|jpg)$/;
+
+          type Context = { params: Promise<{ file: string }> };
+
+          export async function GET(request: NextRequest, context: Context) {
+            return serveMedia(request, context);
+          }
+
+          export async function HEAD(request: NextRequest, context: Context) {
+            return serveMedia(request, context);
+          }
+
+          async function serveMedia(request: NextRequest, context: Context) {
+            const { file } = await context.params;
+            if (!SAFE_FILE.test(file)) return new NextResponse("Invalid media name", { status: 400 });
+            const root = path.resolve(process.env.DATA_DIR || "./data", "rendered");
+            const filePath = path.resolve(root, file);
+            if (!filePath.startsWith(`${root}${path.sep}`)) return new NextResponse("Invalid path", { status: 400 });
+            try {
+              const info = await stat(filePath);
+              const type = file.endsWith(".mp4") ? "video/mp4" : "image/jpeg";
+              const range = request.headers.get("range");
+              let start = 0;
+              let end = info.size - 1;
+              let status = 200;
+              if (range) {
+                const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+                if (!match) return new NextResponse("Invalid Range", { status: 416, headers: { "Content-Range": `bytes */${info.size}` } });
+                if (match[1]) start = Number(match[1]);
+                if (match[2]) end = Number(match[2]);
+                if (!match[1] && match[2]) start = Math.max(0, info.size - Number(match[2]));
+                end = Math.min(end, info.size - 1);
+                if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start > end || start >= info.size) {
+                  return new NextResponse("Range Not Satisfiable", { status: 416, headers: { "Content-Range": `bytes */${info.size}` } });
+                }
+                status = 206;
+              }
+              const headers = new Headers({
+                "Content-Type": type,
+                "Content-Length": String(end - start + 1),
+                "Accept-Ranges": "bytes",
+                "Cache-Control": "public, max-age=3600",
+                "Access-Control-Allow-Origin": "*",
+                "X-Content-Type-Options": "nosniff",
+              });
+              if (status === 206) headers.set("Content-Range", `bytes ${start}-${end}/${info.size}`);
+              if (request.method === "HEAD") return new NextResponse(null, { status, headers });
+              const stream = createReadStream(filePath, { start, end });
+              return new NextResponse(Readable.toWeb(stream) as ReadableStream, { status, headers });
+            } catch {
+              return new NextResponse("Media not found", { status: 404 });
+            }
+          }
+          EOF_ROUTE_MEDIA
+          fi
+
           while IFS='|' read -r source destination; do
             [[ -z "$source" ]] && continue
             move_file "$source" "$destination"
