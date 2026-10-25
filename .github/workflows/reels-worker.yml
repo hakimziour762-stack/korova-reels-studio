@@ -1,0 +1,91 @@
+name: Korova reels worker
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Provider sync / queue maintenance every two hours at odd hours.
+    - cron: "13 1,3,5,7,9,11,13,15,17,19,21,23 * * *"
+      timezone: "Africa/Algiers"
+    # Publishing windows: 12:00 and 20:00 local time, with retry opportunities.
+    - cron: "7,27,47 12,20 * * *"
+      timezone: "Africa/Algiers"
+
+concurrency:
+  group: korova-reels-worker
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  worker:
+    # Keep scheduled runs disabled until all secrets and variables are configured.
+    if: ${{ vars.KOROVA_WORKER_ENABLED == '1' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      WORKER_ONCE: "1"
+      DATABASE_SSL: "1"
+      MEDIA_STORAGE_DRIVER: "neon"
+      MEDIA_RETENTION_DAYS: "30"
+      DATA_DIR: ${{ runner.temp }}/korova-reels-data
+      APP_TIMEZONE: ${{ vars.APP_TIMEZONE }}
+      PUBLIC_BASE_URL: ${{ vars.PUBLIC_BASE_URL }}
+      REEL_PUBLISH_TIMES: ${{ vars.REEL_PUBLISH_TIMES }}
+      SYNC_INTERVAL_MINUTES: ${{ vars.SYNC_INTERVAL_MINUTES }}
+      AUTO_PUBLISH: ${{ vars.AUTO_PUBLISH }}
+      QUEUE_TARGET: ${{ vars.QUEUE_TARGET }}
+      MAX_MATCH_AGE_HOURS: ${{ vars.MAX_MATCH_AGE_HOURS }}
+      REEL_MAX_SECONDS: ${{ vars.REEL_MAX_SECONDS }}
+      REQUIRE_AUDIO: ${{ vars.REQUIRE_AUDIO }}
+      MATCH_PROVIDERS: ${{ vars.MATCH_PROVIDERS }}
+      MATCH_REUPLOAD_AUTHORIZED: ${{ vars.MATCH_REUPLOAD_AUTHORIZED }}
+      MATCH_LICENSE_NOTE: ${{ vars.MATCH_LICENSE_NOTE }}
+      MATCH_CAPTION_CREDIT: ${{ vars.MATCH_CAPTION_CREDIT }}
+      MEDIA_BUCKET: ${{ vars.MEDIA_BUCKET }}
+      AWS_ENDPOINT_URL_S3: ${{ vars.AWS_ENDPOINT_URL_S3 }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      HIGHLIGHTLY_API_KEY: ${{ secrets.HIGHLIGHTLY_API_KEY }}
+      HIGHLIGHTLY_RAPIDAPI_HOST: ${{ vars.HIGHLIGHTLY_RAPIDAPI_HOST }}
+      SCOREBAT_API_KEY: ${{ secrets.SCOREBAT_API_KEY }}
+      SCOREBAT_FEED_URL: ${{ vars.SCOREBAT_FEED_URL }}
+      META_GRAPH_VERSION: ${{ vars.META_GRAPH_VERSION }}
+      FB_PAGE_ID: ${{ vars.FB_PAGE_ID }}
+      FB_PAGE_ACCESS_TOKEN: ${{ secrets.FB_PAGE_ACCESS_TOKEN }}
+      FB_ACCESS_TOKEN: ${{ secrets.FB_ACCESS_TOKEN }}
+      IG_USER_ID: ${{ vars.IG_USER_ID }}
+      IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+      IG_BUSINESS_ACCESS_TOKEN: ${{ secrets.IG_BUSINESS_ACCESS_TOKEN }}
+      IG_GRAPH_HOST: ${{ vars.IG_GRAPH_HOST }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+
+      - name: Validate configuration without printing secrets
+        run: |
+          node -e 'const names=["DATABASE_URL","PUBLIC_BASE_URL","AWS_ENDPOINT_URL_S3","AWS_REGION","AWS_ACCESS_KEY_ID","AWS_SECRET_ACCESS_KEY"]; const missing=names.filter((name)=>!process.env[name]); if(missing.length) throw new Error(`Missing required configuration: ${missing.join(", ")}`); if(!process.env.PUBLIC_BASE_URL.startsWith("https://")) throw new Error("PUBLIC_BASE_URL must use HTTPS"); console.log("Required database, HTTPS and object-storage settings are present.");'
+
+      - name: Install worker dependencies
+        run: npm ci --prefix worker --no-audit --no-fund
+
+      - name: Ensure FFmpeg and Arabic-capable fonts
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1 || ! test -f /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core
+          fi
+          ffmpeg -version | head -n 1
+          ffprobe -version | head -n 1
+
+      - name: Run one worker cycle
+        run: node worker/index.mjs
