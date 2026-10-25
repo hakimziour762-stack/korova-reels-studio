@@ -1,6 +1,7 @@
 import { ensureSchema, query, setSetting, getSetting, closeDb, safeError, withWorkerLock, recordRun } from "./db.mjs";
 import { ffmpegAvailable } from "./ffmpeg.mjs";
-import { processQueue, publishDue, recoverStale, retryReel, scheduleReady, syncProviders } from "./pipeline.mjs";
+import { objectStorageEnabled } from "./storage.mjs";
+import { cleanupExpiredMedia, processQueue, publishDue, recoverStale, retryReel, scheduleReady, syncProviders } from "./pipeline.mjs";
 
 let stopping = false;
 let running = false;
@@ -27,11 +28,18 @@ async function processRequests() {
       await query("UPDATE job_requests SET status='failed', result=$2, finished_at=now() WHERE id=$1", [request.id, JSON.stringify({ error: safeError(error) })]);
     }
   }
+  return { handled: requests.rowCount };
 }
 
 async function cycle() {
-  if (running || stopping) return;
+  if (running || stopping) return { skipped: true, errors: [] };
   running = true;
+  const errors = [];
+  const capture = (label) => (error) => {
+    const message = safeError(error);
+    errors.push(`${label}: ${message}`);
+    console.error(label, message);
+  };
   try {
     await withWorkerLock(async () => {
       await setSetting("worker_heartbeat", new Date().toISOString());
@@ -39,32 +47,69 @@ async function cycle() {
       const lastSync = Date.parse(await getSetting("last_sync_at", "0")) || 0;
       const interval = Number(process.env.SYNC_INTERVAL_MINUTES || 120) * 60_000;
       if (Date.now() - lastSync >= interval) {
-        await recordRun("sync", syncProviders).catch((error) => console.error("sync", safeError(error)));
-        await setSetting("last_sync_at", new Date().toISOString());
+        try {
+          await recordRun("sync", syncProviders);
+          await setSetting("last_sync_at", new Date().toISOString());
+        } catch (error) { capture("sync")(error); }
       }
-      await processQueue().catch((error) => console.error("montage", safeError(error)));
-      await scheduleReady().catch((error) => console.error("schedule", safeError(error)));
-      await publishDue().catch((error) => console.error("publish", safeError(error)));
+      await processQueue().catch(capture("montage"));
+      await scheduleReady().catch(capture("schedule"));
+      await publishDue().catch(capture("publish"));
+      await cleanupExpiredMedia().catch(capture("retention"));
     });
   } catch (error) {
-    console.error("cycle", safeError(error));
+    capture("cycle")(error);
   } finally {
     running = false;
   }
+  return { skipped: false, errors };
+}
+
+async function rememberWorkerSetup() {
+  const facebookToken = process.env.FB_PAGE_ACCESS_TOKEN || process.env.FB_ACCESS_TOKEN;
+  const instagramToken = process.env.IG_ACCESS_TOKEN || process.env.IG_BUSINESS_ACCESS_TOKEN || facebookToken;
+  await setSetting("worker_setup", JSON.stringify({
+    publicHttps: objectStorageEnabled() ? (process.env.AWS_ENDPOINT_URL_S3 || "").startsWith("https://") : (process.env.PUBLIC_BASE_URL || "").startsWith("https://"),
+    rightsConfirmed: process.env.MATCH_REUPLOAD_AUTHORIZED === "1" && Boolean((process.env.MATCH_LICENSE_NOTE || "").trim()),
+    facebook: Boolean(process.env.FB_PAGE_ID && facebookToken),
+    instagram: Boolean(process.env.IG_USER_ID && instagramToken),
+    highlightly: Boolean(process.env.HIGHLIGHTLY_API_KEY || process.env.HIGHLIGHTLY_RAPIDAPI_KEY),
+    scorebat: Boolean(process.env.SCOREBAT_API_KEY || process.env.SCOREBAT_TOKEN),
+  }));
 }
 
 async function main() {
-  console.log(`Korova Reels worker starting; timezone=${process.env.APP_TIMEZONE || "Africa/Algiers"}; slots=${process.env.REEL_PUBLISH_TIMES || "12:00,20:00"}`);
+  const once = process.env.WORKER_ONCE === "1";
+  console.log(`Korova Reels worker starting; mode=${once ? "one-shot" : "service"}; timezone=${process.env.APP_TIMEZONE || "Africa/Algiers"}; slots=${process.env.REEL_PUBLISH_TIMES || "12:00,20:00"}`);
   let schemaReady = false;
+  let schemaAttempts = 0;
   while (!schemaReady && !stopping) {
     try { await ensureSchema(); schemaReady = true; }
-    catch (error) { console.error("database not ready", safeError(error)); await new Promise((resolve) => setTimeout(resolve, 5_000)); }
+    catch (error) {
+      schemaAttempts += 1;
+      console.error("database not ready", safeError(error));
+      if (once && schemaAttempts >= 3) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 5_000));
+    }
   }
   if (stopping) return;
   const ffmpeg = await ffmpegAvailable();
   await setSetting("ffmpeg_ok", ffmpeg ? "1" : "0");
-  if (!ffmpeg) console.error("FFmpeg/ffprobe are missing; montage will fail until installed");
+  await rememberWorkerSetup();
+  if (!ffmpeg) {
+    if (once) throw new Error("FFmpeg/ffprobe are missing in the one-shot runner");
+    console.error("FFmpeg/ffprobe are missing; montage will fail until installed");
+  }
   await recoverStale();
+
+  if (once) {
+    const result = await cycle();
+    console.log(JSON.stringify({ mode: "one-shot", errors: result.errors, skipped: result.skipped }));
+    await closeDb();
+    if (result.errors.length) process.exitCode = 1;
+    return;
+  }
+
   await cycle();
   const timer = setInterval(cycle, Number(process.env.WORKER_POLL_SECONDS || 20) * 1000);
   timer.unref();

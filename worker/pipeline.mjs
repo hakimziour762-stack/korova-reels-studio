@@ -5,6 +5,7 @@ import { downloadVideo, montage } from "./ffmpeg.mjs";
 import { publishFacebookReel, publishInstagramReel } from "./meta.mjs";
 import { candidateSlots, localDayBounds } from "./time.mjs";
 import { canAttemptPublication, summarizePublications } from "./publishing.mjs";
+import { deleteRenderedMedia, objectStorageEnabled, storeRenderedMedia } from "./storage.mjs";
 
 const ACTIVE_STATUSES = ["queued", "processing", "ready", "scheduled", "publishing", "partial"];
 
@@ -12,10 +13,17 @@ function licensed() {
   return process.env.MATCH_REUPLOAD_AUTHORIZED === "1" && Boolean((process.env.MATCH_LICENSE_NOTE || "").trim());
 }
 
-function publicMediaUrl(pathname) {
+export function publicMediaUrl(pathname) {
+  const value = String(pathname || "").trim();
+  if (value.startsWith("https://")) {
+    const remote = new URL(value);
+    if (remote.username || remote.password) throw new Error("Rendered media URL must not contain credentials");
+    return remote.toString();
+  }
+  if (!value.startsWith("/api/media/")) throw new Error("Rendered media URL must be HTTPS or /api/media/...");
   const base = (process.env.PUBLIC_BASE_URL || "").replace(/\/$/, "");
   if (!base.startsWith("https://")) throw new Error("PUBLIC_BASE_URL must be public HTTPS so Meta can fetch the video");
-  return new URL(pathname, `${base}/`).toString();
+  return new URL(value, `${base}/`).toString();
 }
 
 export async function syncProviders() {
@@ -60,9 +68,10 @@ export async function processQueue() {
       const duplicate = await query("SELECT id FROM reels WHERE content_hash=$1 AND id<>$2 LIMIT 1", [source.contentHash, reel.id]);
       if (duplicate.rowCount) throw new Error(`Duplicate video content; already used by reel ${duplicate.rows[0].id}`);
       const rendered = await montage(reel, source.path);
+      const stored = await storeRenderedMedia(reel.id, rendered);
       await query(
         `UPDATE reels SET status='ready', rendered_url=$2, thumbnail_url=$3, duration_seconds=$4, width=$5, height=$6, content_hash=$7, error=NULL, updated_at=now() WHERE id=$1`,
-        [reel.id, rendered.renderedUrl, rendered.thumbnailUrl, rendered.durationSeconds, rendered.width, rendered.height, source.contentHash],
+        [reel.id, stored.renderedUrl, stored.thumbnailUrl, stored.durationSeconds, stored.width, stored.height, source.contentHash],
       );
       await ensurePublications(reel.id);
       const scheduled = await scheduleReady();
@@ -113,7 +122,7 @@ export async function publishDue() {
   if (process.env.AUTO_PUBLISH === "0") return { attempted: false, paused: true, reason: "AUTO_PUBLISH=0" };
   if (await getSetting("publishing_paused", "0") === "1") return { attempted: false, paused: true };
   if (!licensed()) return { attempted: false, blocked: true, reason: "Re-upload rights are not confirmed" };
-  if (!(process.env.PUBLIC_BASE_URL || "").startsWith("https://")) return { attempted: false, blocked: true, reason: "PUBLIC_BASE_URL must use HTTPS" };
+  if (!objectStorageEnabled() && !(process.env.PUBLIC_BASE_URL || "").startsWith("https://")) return { attempted: false, blocked: true, reason: "PUBLIC_BASE_URL must use HTTPS for local media" };
   const now = new Date();
   const publishedIds = await dailyPublishedIds(now);
   const values = [now];
@@ -167,6 +176,24 @@ export async function retryReel(reelId) {
   }
   await query("UPDATE reels SET status='queued', scheduled_for=NULL, attempts=0, error=NULL, updated_at=now() WHERE id=$1", [reelId]);
   return { reelId, mode: "montage_retry" };
+}
+
+export async function cleanupExpiredMedia(now = new Date()) {
+  if (!objectStorageEnabled()) return { skipped: true, reason: "local media driver" };
+  const days = Number(process.env.MEDIA_RETENTION_DAYS || 30);
+  if (!Number.isInteger(days) || days < 1 || days > 3650) throw new Error("MEDIA_RETENTION_DAYS must be an integer between 1 and 3650");
+  const cutoff = new Date(+now - days * 86_400_000);
+  const candidates = await query(
+    "SELECT id FROM reels WHERE status='published' AND rendered_url LIKE 'https://%' AND updated_at<$1 ORDER BY updated_at LIMIT 10",
+    [cutoff],
+  );
+  let cleaned = 0;
+  for (const reel of candidates.rows) {
+    await deleteRenderedMedia(reel.id);
+    await query("UPDATE reels SET rendered_url=NULL, thumbnail_url=NULL, updated_at=now() WHERE id=$1 AND status='published'", [reel.id]);
+    cleaned += 1;
+  }
+  return { skipped: false, cleaned, retentionDays: days };
 }
 
 export async function recoverStale() {

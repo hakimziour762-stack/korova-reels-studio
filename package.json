@@ -15,6 +15,7 @@
     "test:db": "node tests/db-integration.mjs"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1156.0",
     "drizzle-orm": "0.45.2",
     "framer-motion": "^12.38.0",
     "lucide-react": "^0.577.0",

@@ -1,0 +1,10 @@
+[build]
+  command = "npm run build"
+  publish = ".next"
+
+[build.environment]
+  NODE_VERSION = "22"
+  NEXT_TELEMETRY_DISABLED = "1"
+
+# Netlify detects and installs its current Next.js OpenNext adapter automatically.
+# Do not pin @netlify/plugin-nextjs here.

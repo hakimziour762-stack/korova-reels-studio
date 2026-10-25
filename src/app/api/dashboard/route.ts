@@ -12,6 +12,25 @@ function localDay(value: Date | string, timezone: string) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(value));
 }
 
+type ReportedSetup = {
+  publicHttps?: boolean;
+  rightsConfirmed?: boolean;
+  facebook?: boolean;
+  instagram?: boolean;
+  highlightly?: boolean;
+  scorebat?: boolean;
+};
+
+function parseReportedSetup(value?: string): ReportedSetup {
+  if (!value) return {};
+  try {
+    const parsed = JSON.parse(value);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as ReportedSetup : {};
+  } catch {
+    return {};
+  }
+}
+
 export async function GET() {
   if (isDemoMode()) return NextResponse.json(getDemoDashboard());
   try {
@@ -64,6 +83,8 @@ export async function GET() {
       finishedAt: row.finishedAt?.toISOString() ?? null,
     }));
     const next = reelViews.filter((reel) => reel.scheduledFor && new Date(reel.scheduledFor) > new Date() && ["ready", "scheduled", "partial"].includes(reel.status)).sort((a, b) => +new Date(a.scheduledFor!) - +new Date(b.scheduledFor!))[0];
+    const baseSetup = publicSetup();
+    const reported = parseReportedSetup(settings.worker_setup);
     const data: DashboardData = {
       demo: false,
       paused: settings.publishing_paused === "1",
@@ -80,7 +101,16 @@ export async function GET() {
       reels: reelViews,
       activity,
       setup: {
-        ...publicSetup(),
+        ...baseSetup,
+        publicHttps: reported.publicHttps ?? baseSetup.publicHttps,
+        rightsConfirmed: reported.rightsConfirmed ?? baseSetup.rightsConfirmed,
+        facebook: reported.facebook ?? baseSetup.facebook,
+        instagram: reported.instagram ?? baseSetup.instagram,
+        providers: baseSetup.providers.map((provider) => {
+          const key = provider.name.toLowerCase();
+          const configured = key === "highlightly" ? reported.highlightly : key === "scorebat" ? reported.scorebat : undefined;
+          return { ...provider, configured: configured ?? provider.configured };
+        }),
         ffmpeg: settings.ffmpeg_ok == null ? null : settings.ffmpeg_ok === "1",
       },
     };

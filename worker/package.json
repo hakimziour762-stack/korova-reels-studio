@@ -1,0 +1,13 @@
+{
+  "name": "korova-reels-worker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20.9.0"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1156.0",
+    "pg": "^8.20.0"
+  }
+}

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getDb, isDemoMode } from "@/db";
 import { appSettings, jobRequests } from "@/db/schema";
 import { isAuthorized } from "@/lib/auth";
+import { requestWorkerDispatch } from "@/lib/worker-dispatch";
 
 export const dynamic = "force-dynamic";
 const ACTIONS = new Set(["sync", "process", "publish", "retry", "toggle_pause"]);
@@ -27,7 +28,13 @@ export async function POST(request: NextRequest) {
     }
     const id = crypto.randomUUID();
     await db.insert(jobRequests).values({ id, jobType: action, reelId: body.reelId ?? null });
-    return NextResponse.json({ ok: true, requestId: id, message: action === "publish" ? "طلبت دورة نشر للمواعيد المستحقة فقط." : "تسجّل الطلب؛ الـworker يلتقطو في الدورة الجاية." }, { status: 202 });
+    const dispatch = await requestWorkerDispatch();
+    const message = dispatch.dispatched
+      ? "تسجّل الطلب وانطلقت دورة الـworker في GitHub Actions."
+      : action === "publish"
+        ? "تسجّل طلب النشر للمواعيد المستحقة؛ يتنفذ في الدورة الجاية."
+        : "تسجّل الطلب؛ الـworker يلتقطو في الدورة الجاية.";
+    return NextResponse.json({ ok: true, requestId: id, dispatch: dispatch.dispatched, message }, { status: 202 });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Action failed" }, { status: 500 });
   }
