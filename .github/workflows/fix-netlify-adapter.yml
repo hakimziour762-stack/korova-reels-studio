@@ -1,0 +1,73 @@
+name: Fix Netlify Next.js runtime
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fix-netlify-nextjs-runtime
+  cancel-in-progress: false
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install the reviewed OpenNext adapter
+        run: npm install --save-dev --no-audit --no-fund @netlify/plugin-nextjs@5.16.4
+
+      - name: Declare the adapter explicitly
+        run: |
+          cat > netlify.toml <<'EOF'
+          [build]
+            command = "npm run build"
+            publish = ".next"
+
+          [build.environment]
+            NODE_VERSION = "22"
+            NEXT_TELEMETRY_DISABLED = "1"
+
+          # Declare the OpenNext adapter so App Router/API routes become Functions.
+          [[plugins]]
+            package = "@netlify/plugin-nextjs"
+          EOF
+          git diff --check
+
+      - name: Verify lint, TypeScript and unit tests
+        run: |
+          npm run lint
+          npm run typecheck
+          npm test
+
+      - name: Verify Netlify packages the server handler
+        run: |
+          npx --yes netlify-cli@27.14.2 build --offline
+          test -f .netlify/functions-internal/___netlify-server-handler/___netlify-server-handler.mjs
+          echo "Netlify server handler was generated successfully."
+
+      - name: Commit the verified fix
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- netlify.toml package.json package-lock.json
+          git diff --cached --check
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+            exit 0
+          fi
+          git diff --cached --stat
+          git commit -m "Fix Netlify Next.js runtime"
+          git push
