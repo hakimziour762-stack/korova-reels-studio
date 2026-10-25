@@ -1,0 +1,145 @@
+name: Initialize Korova database and storage
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: korova-reels-worker
+  cancel-in-progress: false
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DATABASE_SSL: "1"
+      MEDIA_STORAGE_DRIVER: "neon"
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      MEDIA_BUCKET: ${{ vars.MEDIA_BUCKET }}
+      AWS_ENDPOINT_URL_S3: ${{ vars.AWS_ENDPOINT_URL_S3 }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+
+      - name: Validate configuration without printing secrets
+        run: |
+          node --input-type=module <<'NODE'
+          const required = [
+            "DATABASE_URL",
+            "MEDIA_BUCKET",
+            "AWS_ENDPOINT_URL_S3",
+            "AWS_REGION",
+            "AWS_ACCESS_KEY_ID",
+            "AWS_SECRET_ACCESS_KEY",
+          ];
+          const missing = required.filter((name) => !(process.env[name] || "").trim());
+          if (missing.length) throw new Error(`Missing configuration: ${missing.join(", ")}`);
+
+          const database = new URL(process.env.DATABASE_URL);
+          const databaseName = decodeURIComponent(database.pathname.replace(/^\//, ""));
+          if (databaseName !== "reels") {
+            throw new Error("DATABASE_URL must target the reels database; neondb must remain unchanged.");
+          }
+
+          const endpoint = new URL(process.env.AWS_ENDPOINT_URL_S3);
+          if (endpoint.protocol !== "https:" || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) {
+            throw new Error("AWS_ENDPOINT_URL_S3 must be a credential-free HTTPS endpoint only.");
+          }
+          console.log("Configuration is present and targets the reels database.");
+          NODE
+
+      - name: Install worker dependencies
+        run: npm ci --prefix worker --no-audit --no-fund
+
+      - name: Create and verify database tables
+        working-directory: worker
+        run: |
+          node --input-type=module <<'NODE'
+          import { closeDb, ensureSchema, query } from "./db.mjs";
+
+          try {
+            const current = await query("SELECT current_database() AS name");
+            if (current.rows[0]?.name !== "reels") {
+              throw new Error("Connected database is not reels; no schema changes were made.");
+            }
+
+            await ensureSchema();
+            const expected = ["app_settings", "job_requests", "job_runs", "publications", "reels"];
+            const found = await query(
+              "SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename=ANY($1)",
+              [expected],
+            );
+            const names = new Set(found.rows.map((row) => row.tablename));
+            const missing = expected.filter((name) => !names.has(name));
+            if (missing.length) throw new Error(`Missing tables after setup: ${missing.join(", ")}`);
+            console.log(`Database reels is ready; verified ${expected.length} tables.`);
+          } finally {
+            await closeDb();
+          }
+          NODE
+
+      - name: Test object upload, public read and cleanup
+        working-directory: worker
+        run: |
+          node --input-type=module <<'NODE'
+          import { randomUUID } from "node:crypto";
+          import { DeleteObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
+          import { getStorageClient, publicObjectUrl } from "./storage.mjs";
+
+          const bucket = (process.env.MEDIA_BUCKET || "").trim();
+          const key = `healthchecks/setup-${randomUUID()}.txt`;
+          const body = `Korova storage check: ${new Date().toISOString()}`;
+          const client = getStorageClient();
+          let uploaded = false;
+          let failure = null;
+
+          try {
+            await client.send(new PutObjectCommand({
+              Bucket: bucket,
+              Key: key,
+              Body: body,
+              ContentLength: Buffer.byteLength(body),
+              ContentType: "text/plain; charset=utf-8",
+              CacheControl: "no-cache",
+            }));
+            uploaded = true;
+
+            const response = await fetch(publicObjectUrl(key), {
+              cache: "no-store",
+              redirect: "error",
+              signal: AbortSignal.timeout(20_000),
+            });
+            if (!response.ok) throw new Error(`Public object read returned HTTP ${response.status}.`);
+            const received = await response.text();
+            if (received !== body) throw new Error("Public object content did not match the upload.");
+            console.log("Object Storage upload and public HTTPS read succeeded.");
+          } catch (error) {
+            failure = error;
+          }
+
+          if (uploaded) {
+            try {
+              await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+              console.log("Temporary health-check object was deleted.");
+            } catch (error) {
+              failure ||= error;
+            }
+          }
+
+          if (failure) throw failure;
+          console.log("Database and Object Storage checks completed successfully; no provider sync or Meta publishing was run.");
+          NODE
