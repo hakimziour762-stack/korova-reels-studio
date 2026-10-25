@@ -25,6 +25,7 @@
     "react-dom": "19.2.6"
   },
   "devDependencies": {
+    "@netlify/plugin-nextjs": "^5.16.4",
     "@tailwindcss/postcss": "^4.2.2",
     "@types/node": "^25.5.0",
     "@types/pg": "^8.18.0",
