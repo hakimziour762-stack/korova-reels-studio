@@ -1,0 +1,215 @@
+name: Check Vimeo licensed MP4 availability
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: korova-vimeo-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      VIMEO_ACCESS_TOKEN: ${{ secrets.VIMEO_ACCESS_TOKEN }}
+      KOROVA_WORKER_ENABLED: "0"
+      AUTO_PUBLISH: "0"
+      MATCH_REUPLOAD_AUTHORIZED: "0"
+
+    steps:
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Inspect official API without downloading or publishing
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from "node:fs";
+
+          const token = (process.env.VIMEO_ACCESS_TOKEN || "").trim();
+          if (!token) throw new Error("Missing VIMEO_ACCESS_TOKEN repository secret.");
+
+          const API = "https://api.vimeo.com";
+          const FIELDS = [
+            "uri", "name", "link", "license", "created_time", "duration",
+            "privacy.download", "download", "files",
+          ].join(",");
+          const allowedLicenses = new Map([
+            ["by", "CC BY"], ["cc-by", "CC BY"],
+            ["by-sa", "CC BY-SA"], ["cc-by-sa", "CC BY-SA"],
+            ["cc0", "CC0"],
+          ]);
+          const recentLimitMs = 45 * 86_400_000;
+
+          function text(value) { return String(value ?? "").trim(); }
+          function licenseName(value) { return allowedLicenses.get(text(value).toLowerCase()) || ""; }
+          function videoId(video) { return text(video?.uri).split("/").filter(Boolean).at(-1) || "unknown"; }
+          function safeTitle(video) { return text(video?.name).replace(/[\[\]|]/g, "/").replace(/\s+/g, " ").slice(0, 90) || videoId(video); }
+          function pageUrl(video) { return text(video?.link) || `https://vimeo.com/${videoId(video)}`; }
+          function safePageUrl(video) {
+            try {
+              const url = new URL(pageUrl(video));
+              return url.protocol === "https:" && /(^|\.)vimeo\.com$/i.test(url.hostname) ? url.toString() : "";
+            } catch { return ""; }
+          }
+          function mp4Downloads(video) {
+            if (!Array.isArray(video?.download)) return [];
+            return video.download.filter((file) => {
+              if (text(file?.type).toLowerCase() !== "video/mp4") return false;
+              try {
+                const url = new URL(text(file?.link));
+                return url.protocol === "https:" && !url.username && !url.password;
+              } catch { return false; }
+            });
+          }
+          function mp4FileCount(video) {
+            return Array.isArray(video?.files)
+              ? video.files.filter((file) => text(file?.type).toLowerCase() === "video/mp4").length
+              : 0;
+          }
+          function bestDownload(downloads) {
+            return downloads.reduce((best, file) => {
+              const area = (Number(file?.width) || 0) * (Number(file?.height) || 0);
+              const bestArea = (Number(best?.width) || 0) * (Number(best?.height) || 0);
+              return area > bestArea ? file : best;
+            }, downloads[0]);
+          }
+
+          async function request(path) {
+            const response = await fetch(`${API}${path}`, {
+              headers: {
+                Accept: "application/vnd.vimeo.*+json;version=3.4",
+                Authorization: `Bearer ${token}`,
+              },
+              signal: AbortSignal.timeout(20_000),
+            });
+            const body = await response.text();
+            let data;
+            try { data = JSON.parse(body); } catch {
+              throw new Error(`Vimeo HTTP ${response.status}: non-JSON response.`);
+            }
+            if (!response.ok) {
+              const message = text(data?.developer_message || data?.error || data?.message).slice(0, 180);
+              const error = new Error(`Vimeo HTTP ${response.status}: ${message || "request failed"}`);
+              error.status = response.status;
+              throw error;
+            }
+            return data;
+          }
+
+          let me;
+          try {
+            me = await request("/me?fields=uri,name,account");
+          } catch (error) {
+            throw new Error(`${error.message} Check the token and use only scopes: public, private, video_files.`);
+          }
+
+          const rows = [];
+          async function inspect(video, origin) {
+            const downloads = mp4Downloads(video);
+            const license = licenseName(video?.license);
+            const createdMs = Date.parse(text(video?.created_time));
+            const recent = Number.isFinite(createdMs) && createdMs <= Date.now() + 3_600_000 && createdMs >= Date.now() - recentLimitMs;
+            const publicDownload = video?.privacy?.download === true;
+            const technicallyUsable = Boolean(license && recent && publicDownload && downloads.length);
+            const reasons = [];
+            if (!license) reasons.push("license_not_allowed_or_missing");
+            if (!recent) reasons.push("not_recent");
+            if (!publicDownload) reasons.push("public_download_not_enabled");
+            if (!Array.isArray(video?.download)) reasons.push("download_field_missing");
+            else if (!video.download.length) reasons.push("no_items_in_download_field");
+            else if (!downloads.length) reasons.push("download_items_not_mp4");
+            const best = downloads.length ? bestDownload(downloads) : null;
+            rows.push({
+              origin,
+              id: videoId(video),
+              title: safeTitle(video),
+              page: safePageUrl(video),
+              created: text(video?.created_time).slice(0, 10) || "unknown",
+              license: license || `UNACCEPTED (${text(video?.license) || "missing"})`,
+              publicDownload,
+              downloadField: Array.isArray(video?.download) ? `${video.download.length} item(s)` : "missing",
+              mp4Count: downloads.length,
+              playbackMp4Count: mp4FileCount(video),
+              bestMp4: best ? {
+                quality: text(best.quality) || "unknown",
+                width: Number(best.width) || null,
+                height: Number(best.height) || null,
+                sizeMB: best.size != null && Number.isFinite(Number(best.size)) ? Math.round(Number(best.size) / 1_048_576) : null,
+              } : null,
+              technicallyUsable,
+              reasons,
+            });
+          }
+
+          for (const id of ["1237769064", "1238273872"]) {
+            try {
+              const video = await request(`/videos/${id}?fields=${encodeURIComponent(FIELDS)}`);
+              await inspect(video, "known_candidate");
+            } catch (error) {
+              rows.push({ origin: "known_candidate", id, title: id, created: "unknown", technicallyUsable: false, reasons: [error.message] });
+            }
+          }
+
+          let searchTotal = 0;
+          let searchReturned = 0;
+          try {
+            const query = new URLSearchParams({
+              query: "soccer match",
+              filter: "CC-BY",
+              sort: "date",
+              direction: "desc",
+              per_page: "5",
+              fields: FIELDS,
+            });
+            const result = await request(`/videos?${query}`);
+            const videos = Array.isArray(result?.data) ? result.data : [];
+            searchTotal = Number(result?.total) || videos.length;
+            searchReturned = videos.length;
+            for (const video of videos) await inspect(video, "cc_by_search");
+          } catch (error) {
+            rows.push({ origin: "cc_by_search", id: "search", title: "CC BY search", created: "unknown", technicallyUsable: false, reasons: [error.message] });
+          }
+
+          const usable = [...new Map(rows.filter((row) => row.technicallyUsable).map((row) => [row.id, row])).values()];
+          const summary = {
+            account_plan: text(me?.account) || "not_returned",
+            known_candidates_checked: rows.filter((row) => row.origin === "known_candidate").length,
+            search_total_reported: searchTotal,
+            search_results_checked: searchReturned,
+            technical_mp4_candidates: usable.length,
+            conclusion: usable.length
+              ? "TECHNICAL CANDIDATE FOUND — manual content and underlying-rights review is still required before any download or montage"
+              : "NO USABLE MP4 IN THIS SAMPLE — do not upgrade or enable publishing automatically",
+            actions_taken: "Official read-only API metadata only; no media download, HEAD request, database write, montage, queue insertion, or Meta publishing",
+          };
+
+          const lines = [
+            "## Vimeo free API diagnostic",
+            "",
+            `- **Account plan:** ${summary.account_plan}`,
+            `- **Known candidates checked:** ${summary.known_candidates_checked}`,
+            `- **CC BY search:** ${summary.search_results_checked} checked / ${summary.search_total_reported} reported`,
+            `- **Technical MP4 candidates:** ${summary.technical_mp4_candidates}`,
+            `- **Conclusion:** ${summary.conclusion}`,
+            `- **Actions:** ${summary.actions_taken}`,
+            "",
+            "| Origin | Video | Created | License | Public download | Download field | MP4 | Result |",
+            "|---|---|---|---|---|---|---:|---|",
+          ];
+          for (const row of rows) {
+            const video = row.page ? `[${row.title}](${row.page})` : row.title;
+            const result = row.technicallyUsable ? "TECHNICAL MATCH — review required" : row.reasons.join(", ");
+            lines.push(`| ${row.origin} | ${video} | ${row.created} | ${row.license || "unknown"} | ${row.publicDownload === true ? "yes" : row.publicDownload === false ? "no" : "unknown"} | ${row.downloadField || "unknown"} | ${row.mp4Count || 0} | ${result} |`);
+          }
+          lines.push("", "No direct media URL or access token is printed. A technical match is not automatic publishing authorization.");
+          const output = lines.join("\n");
+          console.log(output);
+          console.log(JSON.stringify({ ...summary, rows: rows.map(({ page, ...row }) => row) }, null, 2));
+          if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${output}\n`);
+          NODE
