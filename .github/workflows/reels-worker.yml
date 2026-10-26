@@ -28,7 +28,7 @@ jobs:
       DATABASE_SSL: "1"
       MEDIA_STORAGE_DRIVER: "neon"
       MEDIA_RETENTION_DAYS: "30"
-      DATA_DIR: ${{ runner.temp }}/korova-reels-data
+      DATA_DIR: /tmp/korova-reels-data
       APP_TIMEZONE: ${{ vars.APP_TIMEZONE }}
       PUBLIC_BASE_URL: ${{ vars.PUBLIC_BASE_URL }}
       REEL_PUBLISH_TIMES: ${{ vars.REEL_PUBLISH_TIMES }}
