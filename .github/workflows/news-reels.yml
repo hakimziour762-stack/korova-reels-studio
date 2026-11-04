@@ -30,6 +30,7 @@ jobs:
       IG_AUDIO_QUERY: ${{ vars.IG_AUDIO_QUERY }}
       IG_AUDIO_VOLUME: "80"
       IG_VIDEO_VOLUME: "35"
+      WORKER_ONCE: "0"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
@@ -52,3 +53,10 @@ jobs:
           magick -list format | grep -i pango || convert -list format | grep -i pango || echo "WARN: pango delegate missing"
       - name: Render (and publish if AUTO_PUBLISH=1)
         run: node worker/run-news-reel.mjs
+      - name: Upload preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: news-reel
+          path: /tmp/korova-news-*/news-reel.mp4
+          if-no-files-found: warn
+          
