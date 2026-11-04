@@ -1,0 +1,125 @@
+import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { fetchLatestNews } from "./news-source.mjs";
+import { newsCaption, publishFacebookReel, publishInstagramReel, searchMetaAudio } from "./news-publish.mjs";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const RENDER = path.join(ROOT, "scripts", "render_news_reel.py");
+const ICON = process.env.NEWS_REEL_ICON
+  || [path.join(ROOT, "assets", "news-reels", "korova-logo-on.png"), path.join(ROOT, "assets", "korova-logo-on.png")]
+    .find((file) => existsSync(file))
+  || path.join(ROOT, "assets", "news-reels", "korova-logo-on.png");
+const STATE_PATH = process.env.NEWS_REEL_STATE_PATH
+  || path.join(ROOT, "data", "news-reels-seen.json");
+const MAX_IMAGES = 3;
+const MAX_SEEN = 80;
+
+function run(command, args) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"] });
+    let stderr = "";
+    child.stderr.on("data", (chunk) => { stderr = `${stderr}${chunk}`.slice(-8000); });
+    child.on("error", reject);
+    child.on("close", (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(`${command} exited ${code}: ${stderr.split("\n").slice(-6).join(" | ")}`));
+    });
+  });
+}
+
+async function loadSeen() {
+  try {
+    const raw = JSON.parse(await readFile(STATE_PATH, "utf8"));
+    return new Set(Array.isArray(raw?.ids) ? raw.ids.map(String) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+async function saveSeen(seen) {
+  await mkdir(path.dirname(STATE_PATH), { recursive: true });
+  const ids = [...seen].slice(-MAX_SEEN);
+  await writeFile(STATE_PATH, `${JSON.stringify({ ids }, null, 2)}\n`, "utf8");
+}
+
+async function download(url, dest) {
+  const response = await fetch(url, {
+    headers: { "User-Agent": "KorovaNewsReels/1.0" },
+    signal: AbortSignal.timeout(60_000),
+    redirect: "follow",
+  });
+  if (!response.ok) throw new Error(`Image HTTP ${response.status}`);
+  await writeFile(dest, Buffer.from(await response.arrayBuffer()));
+}
+
+async function renderReel(item, workDir) {
+  const images = [];
+  for (const [index, url] of item.images.slice(0, MAX_IMAGES).entries()) {
+    const dest = path.join(workDir, `img${index}.jpg`);
+    try {
+      await download(url, dest);
+      images.push(dest);
+    } catch {
+      /* skip broken image */
+    }
+  }
+  if (!images.length) throw new Error("No news image");
+  const out = path.join(workDir, "news-reel.mp4");
+  const args = [RENDER, "--title", item.title, "--body", item.body, "--icon", ICON, "--out", out];
+  for (const image of images) args.push("--image", image);
+  await run("python3", args);
+  return out;
+}
+
+async function main() {
+  const once = process.env.WORKER_ONCE !== "0";
+  const publish = process.env.AUTO_PUBLISH === "1";
+  const seen = await loadSeen();
+  const news = await fetchLatestNews(8);
+  const item = news.find((row) => row.id && !seen.has(String(row.id)));
+  if (!item) {
+    console.log(JSON.stringify({ skipped: true, reason: "no unseen news", seen: seen.size }, null, 2));
+    return;
+  }
+  const workDir = await mkdtemp(path.join(os.tmpdir(), "korova-news-"));
+  await mkdir(workDir, { recursive: true });
+  try {
+    const videoPath = await renderReel(item, workDir);
+    const result = {
+      id: item.id,
+      title: item.title,
+      images: item.images.length,
+      video: videoPath,
+      published: false,
+    };
+    if (!publish) {
+      seen.add(String(item.id));
+      await saveSeen(seen);
+      console.log(JSON.stringify({ ...result, note: "AUTO_PUBLISH=0 — rendered only, marked seen" }, null, 2));
+      return;
+    }
+    const publicUrl = process.env.NEWS_REEL_PUBLIC_URL;
+    if (!publicUrl?.startsWith("https://")) {
+      throw new Error("NEWS_REEL_PUBLIC_URL must be HTTPS so Meta can fetch the MP4");
+    }
+    const query = process.env.IG_AUDIO_QUERY || "Thriller Countdown";
+    const audio = process.env.IG_AUDIO_ENABLED === "1" ? await searchMetaAudio(query) : null;
+    const caption = newsCaption(item);
+    const facebook = await publishFacebookReel(caption, publicUrl);
+    const instagram = await publishInstagramReel(caption, publicUrl, audio);
+    seen.add(String(item.id));
+    await saveSeen(seen);
+    console.log(JSON.stringify({ ...result, published: true, facebook, instagram, audio }, null, 2));
+  } finally {
+    if (once) await rm(workDir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+main().catch((error) => {
+  console.error(error instanceof Error ? error.message : error);
+  process.exit(1);
+});
