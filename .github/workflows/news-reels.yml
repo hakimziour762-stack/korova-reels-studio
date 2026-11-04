@@ -1,0 +1,52 @@
+name: Korova news reels
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "20 11,19 * * *"
+
+concurrency:
+  group: korova-news-reels
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  reel:
+    if: ${{ vars.NEWS_REELS_ENABLED == '1' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      AUTO_PUBLISH: ${{ vars.AUTO_PUBLISH }}
+      NEWS_FEED_URL: ${{ vars.NEWS_FEED_URL }}
+      NEWS_REEL_PUBLIC_URL: ${{ vars.NEWS_REEL_PUBLIC_URL }}
+      META_GRAPH_VERSION: ${{ vars.META_GRAPH_VERSION }}
+      FB_PAGE_ID: ${{ vars.FB_PAGE_ID }}
+      FB_PAGE_ACCESS_TOKEN: ${{ secrets.FB_PAGE_ACCESS_TOKEN }}
+      IG_USER_ID: ${{ vars.IG_USER_ID }}
+      IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+      IG_AUDIO_ENABLED: ${{ vars.IG_AUDIO_ENABLED }}
+      IG_AUDIO_QUERY: ${{ vars.IG_AUDIO_QUERY }}
+      IG_AUDIO_VOLUME: "80"
+      IG_VIDEO_VOLUME: "35"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: data/news-reels-seen.json
+          key: news-reels-seen-v1
+          restore-keys: news-reels-seen-v1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: FFmpeg, ImageMagick, Arabic fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg imagemagick fonts-noto-core fonts-noto-ui-core fonts-dejavu-core
+          mkdir -p "$HOME/.local/share/fonts"
+          cp assets/news-reels/fonts/*.ttf "$HOME/.local/share/fonts/" 2>/dev/null || true
+          cp assets/fonts/*.ttf "$HOME/.local/share/fonts/" 2>/dev/null || true
+          fc-cache -f
+      - name: Render (and publish if AUTO_PUBLISH=1)
+        run: node worker/run-news-reel.mjs
