@@ -39,7 +39,7 @@ GOLD = "#e8b422"
 WHITE = "#ffffff"
 MUTED = "#f3ead0"
 AR_FONT = "Cairo"
-LATIN_FONT = "Noto Sans"
+LATIN_FONT = "DejaVu Sans"
 
 
 def run(cmd: list[str]) -> None:
