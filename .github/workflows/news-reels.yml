@@ -43,10 +43,12 @@ jobs:
       - name: FFmpeg, ImageMagick, Arabic fonts
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg imagemagick fonts-noto-core fonts-noto-ui-core fonts-dejavu-core
+          sudo apt-get install -y --no-install-recommends ffmpeg imagemagick libpango-1.0-0 pango1.0-tools fonts-dejavu-core fonts-noto-core fonts-noto-ui-core
+          sudo apt-get install -y 'libmagickcore-*-extra' || true
           mkdir -p "$HOME/.local/share/fonts"
           cp assets/news-reels/fonts/*.ttf "$HOME/.local/share/fonts/" 2>/dev/null || true
           cp assets/fonts/*.ttf "$HOME/.local/share/fonts/" 2>/dev/null || true
           fc-cache -f
+          magick -list format | grep -i pango || convert -list format | grep -i pango || echo "WARN: pango delegate missing"
       - name: Render (and publish if AUTO_PUBLISH=1)
         run: node worker/run-news-reel.mjs
