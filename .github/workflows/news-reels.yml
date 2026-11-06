@@ -37,6 +37,8 @@ jobs:
       PUBLIC_BASE_URL: ${{ vars.PUBLIC_BASE_URL }}
       AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      REELS_WORKER_URL: ${{ vars.REELS_WORKER_URL }}
+      REELS_WORKER_KEY: ${{ secrets.REELS_WORKER_KEY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
