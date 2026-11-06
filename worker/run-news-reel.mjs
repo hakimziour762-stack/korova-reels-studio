@@ -1,11 +1,12 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { fetchLatestNews } from "./news-source.mjs";
 import { newsCaption, publishFacebookReel, publishInstagramReel, searchMetaAudio } from "./news-publish.mjs";
+import { uploadNewsReel } from "./news-storage.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const RENDER = path.join(ROOT, "scripts", "render_news_reel.py");
@@ -89,31 +90,51 @@ async function main() {
   await mkdir(workDir, { recursive: true });
   try {
     const videoPath = await renderReel(item, workDir);
+    const posterPath = videoPath.replace(/\.mp4$/i, ".jpg");
+    const localVideo = path.join(ROOT, "news-reel.mp4");
+    const localPoster = path.join(ROOT, "news-reel.jpg");
+    await copyFile(videoPath, localVideo);
+    if (existsSync(posterPath)) await copyFile(posterPath, localPoster).catch(() => {});
+
     const result = {
       id: item.id,
       title: item.title,
       images: item.images.length,
-      video: videoPath,
+      video: localVideo,
       published: false,
     };
+
     if (!publish) {
       seen.add(String(item.id));
       await saveSeen(seen);
-      console.log(JSON.stringify({ ...result, note: "AUTO_PUBLISH=0 — rendered only, marked seen" }, null, 2));
+      console.log(JSON.stringify({ ...result, note: "AUTO_PUBLISH=0 — rendered only" }, null, 2));
       return;
     }
-    const publicUrl = process.env.NEWS_REEL_PUBLIC_URL;
-    if (!publicUrl?.startsWith("https://")) {
-      throw new Error("NEWS_REEL_PUBLIC_URL must be HTTPS so Meta can fetch the MP4");
-    }
+
+    const stored = await uploadNewsReel(item.id, localVideo, existsSync(localPoster) ? localPoster : null);
+    const caption = newsCaption(item);
     const query = process.env.IG_AUDIO_QUERY || "Thriller Countdown";
     const audio = process.env.IG_AUDIO_ENABLED === "1" ? await searchMetaAudio(query) : null;
-    const caption = newsCaption(item);
-    const facebook = await publishFacebookReel(caption, publicUrl);
-    const instagram = await publishInstagramReel(caption, publicUrl, audio);
+    const facebook = await publishFacebookReel(caption, stored.videoUrl);
+    let instagram = null;
+    let instagramError = null;
+    try {
+      instagram = await publishInstagramReel(caption, stored.videoUrl, audio);
+    } catch (error) {
+      instagramError = error instanceof Error ? error.message : String(error);
+    }
     seen.add(String(item.id));
     await saveSeen(seen);
-    console.log(JSON.stringify({ ...result, published: true, facebook, instagram, audio }, null, 2));
+    console.log(JSON.stringify({
+      ...result,
+      published: true,
+      videoUrl: stored.videoUrl,
+      facebook,
+      instagram,
+      audio,
+      instagramError,
+    }, null, 2));
+    if (instagramError) throw new Error(`Facebook published, Instagram failed: ${instagramError}`);
   } finally {
     if (once) await rm(workDir, { recursive: true, force: true }).catch(() => {});
   }
