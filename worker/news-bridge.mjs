@@ -26,8 +26,17 @@ export async function publishViaCloudflare(item, videoUrl, caption) {
     }),
     signal: AbortSignal.timeout(180_000),
   });
-  const body = await response.json().catch(() => ({}));
+    const body = await response.json().catch(() => ({}));
   if (body.success === true) return body;
+  const fbOk = !!(body.facebook && body.facebook.success);
+  const igErr = String((body.instagram && body.instagram.error) || "");
+  const igPending = /IN_PROGRESS|processing|FINISHED/i.test(igErr);
+  if (body.partial && fbOk && igPending) {
+    return { ...body, success: true, instagram_pending: true };
+  }
+  if (body.partial && fbOk) {
+    return { ...body, success: true, instagram_failed: true };
+  }
   const details = [
     body.error,
     body.facebook && body.facebook.error,
