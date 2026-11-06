@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { fetchLatestNews } from "./news-source.mjs";
 import { newsCaption, publishFacebookReel, publishInstagramReel, searchMetaAudio } from "./news-publish.mjs";
 import { uploadNewsReel } from "./news-storage.mjs";
+import { publishViaCloudflare } from "./news-bridge.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const RENDER = path.join(ROOT, "scripts", "render_news_reel.py");
@@ -113,28 +114,33 @@ async function main() {
 
     const stored = await uploadNewsReel(item.id, localVideo, existsSync(localPoster) ? localPoster : null);
     const caption = newsCaption(item);
-    const query = process.env.IG_AUDIO_QUERY || "Thriller Countdown";
-    const audio = process.env.IG_AUDIO_ENABLED === "1" ? await searchMetaAudio(query) : null;
-    const facebook = await publishFacebookReel(caption, stored.videoUrl);
-    let instagram = null;
-    let instagramError = null;
-    try {
-      instagram = await publishInstagramReel(caption, stored.videoUrl, audio);
-    } catch (error) {
-      instagramError = error instanceof Error ? error.message : String(error);
+    const useBridge = !!(process.env.REELS_WORKER_URL && process.env.REELS_WORKER_KEY);
+    let published;
+    if (useBridge) {
+      published = await publishViaCloudflare(item, stored.videoUrl, caption);
+    } else {
+      const query = process.env.IG_AUDIO_QUERY || "Thriller Countdown";
+      const audio = process.env.IG_AUDIO_ENABLED === "1" ? await searchMetaAudio(query) : null;
+      const facebook = await publishFacebookReel(caption, stored.videoUrl);
+      let instagram = null;
+      let instagramError = null;
+      try {
+        instagram = await publishInstagramReel(caption, stored.videoUrl, audio);
+      } catch (error) {
+        instagramError = error instanceof Error ? error.message : String(error);
+      }
+      published = { facebook, instagram, audio, instagramError };
+      if (instagramError) throw new Error(`Facebook published, Instagram failed: ${instagramError}`);
     }
     seen.add(String(item.id));
     await saveSeen(seen);
     console.log(JSON.stringify({
       ...result,
       published: true,
+      via: useBridge ? "cloudflare" : "graph",
       videoUrl: stored.videoUrl,
-      facebook,
-      instagram,
-      audio,
-      instagramError,
+      ...published,
     }, null, 2));
-    if (instagramError) throw new Error(`Facebook published, Instagram failed: ${instagramError}`);
   } finally {
     if (once) await rm(workDir, { recursive: true, force: true }).catch(() => {});
   }
