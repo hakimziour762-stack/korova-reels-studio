@@ -43,7 +43,7 @@ function getClient() {
 
 function publicObjectUrl(key) {
   const encoded = key.split("/").map(encodeURIComponent).join("/");
-  const explicitBase = (process.env.MEDIA_PUBLIC_BASE_URL || process.env.PUBLIC_BASE_URL || "").trim().replace(/\/$/, "");
+  const explicitBase = (process.env.MEDIA_PUBLIC_BASE_URL || "").trim().replace(/\/$/, "");
   const base = explicitBase || endpoint();
   if (!base.startsWith("https://")) throw new Error("Public media URL must use HTTPS");
   return `${base}/${bucket()}/${encoded}`;
