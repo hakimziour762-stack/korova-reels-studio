@@ -27,8 +27,14 @@ export async function publishViaCloudflare(item, videoUrl, caption) {
     signal: AbortSignal.timeout(180_000),
   });
   const body = await response.json().catch(() => ({}));
-  if (!response.ok || body.success === false) {
-    throw new Error(`cloudflare_bridge: ${String(body.error || `HTTP ${response.status}`).slice(0, 400)}`);
-  }
-  return body;
+  if (body.success === true) return body;
+  const details = [
+    body.error,
+    body.facebook && body.facebook.error,
+    body.instagram && body.instagram.error,
+    body.facebook && body.facebook.success === false ? `facebook:${body.facebook.phase || "fail"}` : "",
+    body.instagram && body.instagram.success === false ? `instagram:${body.instagram.phase || "fail"}` : "",
+    body.partial ? "partial" : "",
+  ].filter(Boolean);
+  throw new Error(`cloudflare_bridge: ${(details.join(" | ") || JSON.stringify(body)).slice(0, 500)}`);
 }
