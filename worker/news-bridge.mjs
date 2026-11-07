@@ -7,6 +7,7 @@ export async function publishViaCloudflare(item, videoUrl, caption) {
     throw new Error("REELS_WORKER_URL must be credential-free HTTPS");
   }
   target.searchParams.set("type", "reel_bridge_publish");
+  const audioQuery = String(process.env.IG_AUDIO_QUERY || "Thriller Countdown").trim() || "Thriller Countdown";
   const response = await fetch(target, {
     method: "POST",
     headers: {
@@ -22,28 +23,28 @@ export async function publishViaCloudflare(item, videoUrl, caption) {
       caption: String(caption || "").slice(0, 4000),
       external_id: String(item.id || "").slice(0, 120),
       kind: "news",
+      audio_query: audioQuery,
+      ig_audio: true,
       source_url: String(item.link || videoUrl).slice(0, 500),
     }),
     signal: AbortSignal.timeout(180_000),
   });
-    const body = await response.json().catch(() => ({}));
-  if (body.success === true) return body;
+  const body = await response.json().catch(() => ({}));
   const fbOk = !!(body.facebook && body.facebook.success);
-  const igErr = String((body.instagram && body.instagram.error) || "");
-  const igPending = /IN_PROGRESS|processing|FINISHED/i.test(igErr);
-  if (body.partial && fbOk && igPending) {
-    return { ...body, success: true, instagram_pending: true };
-  }
-  if (body.partial && fbOk) {
-    return { ...body, success: true, instagram_failed: true };
-  }
+  const igOk = !!(body.instagram && body.instagram.success);
+  if (body.success === true && fbOk && igOk) return body;
+
+  const igErr = String((body.instagram && (body.instagram.error || body.instagram.phase)) || "");
+  const igPending = /IN_PROGRESS|processing|pending/i.test(igErr) || !!(body.instagram && body.instagram.pending);
   const details = [
     body.error,
     body.facebook && body.facebook.error,
     body.instagram && body.instagram.error,
-    body.facebook && body.facebook.success === false ? `facebook:${body.facebook.phase || "fail"}` : "",
-    body.instagram && body.instagram.success === false ? `instagram:${body.instagram.phase || "fail"}` : "",
+    fbOk ? "" : `facebook:${(body.facebook && body.facebook.phase) || "fail"}`,
+    igOk ? "" : `instagram:${(body.instagram && body.instagram.phase) || "fail"}`,
     body.partial ? "partial" : "",
+    igPending ? "instagram_pending" : "",
   ].filter(Boolean);
+
   throw new Error(`cloudflare_bridge: ${(details.join(" | ") || JSON.stringify(body)).slice(0, 500)}`);
 }
