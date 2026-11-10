@@ -1,0 +1,35 @@
+name: Publish to Blogger
+
+on:
+  workflow_dispatch:
+    inputs:
+      max_posts:
+        description: "كم مقال في الدورة (1–4)"
+        required: false
+        default: "3"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: korova-blogger-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NEWS_BLOG_ID: ${{ vars.NEWS_BLOG_ID }}
+      GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+      GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+      GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+      IS_DRAFT: "false"
+      MAX_POSTS: ${{ github.event.inputs.max_posts || '3' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Fetch topics and publish live
+        run: node scripts/korova-auto-blogger.mjs

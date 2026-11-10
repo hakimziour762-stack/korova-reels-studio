@@ -1,0 +1,47 @@
+name: Fix permalinks
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "preview أو apply"
+        required: true
+        default: "preview"
+        type: choice
+        options:
+          - preview
+          - apply
+      max_fix:
+        description: "كم مقال في الدورة"
+        required: false
+        default: "40"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: korova-permalinks
+  cancel-in-progress: false
+
+jobs:
+  permalinks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NEWS_BLOG_ID: ${{ vars.NEWS_BLOG_ID }}
+      GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+      GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+      GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+      MAX_FIX: ${{ github.event.inputs.max_fix || '40' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Permalinks
+        run: |
+          if [ "${{ github.event.inputs.mode }}" = "apply" ]; then
+            node scripts/korova-permalinks.mjs --apply
+          else
+            node scripts/korova-permalinks.mjs --preview
+          fi
