@@ -43,6 +43,27 @@ jobs:
       - uses: actions/checkout@v4
         with:
           lfs: true
+      - name: Check licensed bed
+        run: |
+          mkdir -p assets/music
+          ls -la assets/music || true
+          f=assets/music/fb-bed.mp3
+          if [ ! -f "$f" ]; then
+            echo "ما كاش $f"
+            exit 1
+          fi
+          sz=$(wc -c < "$f")
+          echo "bytes=$sz"
+          head -c 120 "$f" | cat -v
+          echo
+          if grep -a -F "git-lfs.github.com" "$f" >/dev/null 2>&1; then
+            echo "هاد مؤشر Git LFS مش ملف صوت"
+            exit 1
+          fi
+          if [ "$sz" -lt 8000 ]; then
+            echo "الملف صغير بزاف ($sz بايت) — Upload MP3 حقيقي من الكمبيوتر"
+            exit 1
+          fi
       - uses: actions/cache@v4
         with:
           path: data/news-reels-seen.json
