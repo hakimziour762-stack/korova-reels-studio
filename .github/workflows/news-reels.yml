@@ -2,6 +2,11 @@ name: Korova news reels
 
 on:
   workflow_dispatch:
+    inputs:
+      force:
+        description: "أعِد نشر آخر خبر بالموسيقى حتى لو سبق نشره"
+        type: boolean
+        default: false
   schedule:
     - cron: "20 11,19 * * *"  # 12:20 and 20:20 Africa/Algiers (UTC+1)
 
@@ -19,6 +24,7 @@ jobs:
     timeout-minutes: 20
     env:
       AUTO_PUBLISH: ${{ vars.AUTO_PUBLISH }}
+      FORCE_NEWS_REEL: ${{ github.event.inputs.force == 'true' && '1' || '0' }}
       WORKER_ONCE: "0"
       NEWS_FEED_URL: ${{ vars.NEWS_FEED_URL }}
       META_GRAPH_VERSION: ${{ vars.META_GRAPH_VERSION }}
@@ -47,9 +53,12 @@ jobs:
         run: |
           mkdir -p assets/music
           ls -la assets/music || true
-          f=assets/music/fb-bed.mp3
-          if [ ! -f "$f" ]; then
-            echo "ما كاش $f"
+          f=""
+          for c in assets/music/fb-bed.mp3 assets/music/fb-bed.mp3.mp3 assets/music/fb-bed.m4a assets/music/fb-bed.wav; do
+            if [ -f "$c" ]; then f="$c"; break; fi
+          done
+          if [ -z "$f" ]; then
+            echo "ما كاش assets/music/fb-bed.mp3"
             exit 1
           fi
           sz=$(wc -c < "$f")
