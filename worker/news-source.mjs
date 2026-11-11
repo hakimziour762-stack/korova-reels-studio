@@ -21,14 +21,37 @@ function decodeEntities(value) {
     .replace(/&amp;/gi, "&");
 }
 
+function stripLeadingSource(value) {
+  let t = String(value || "").trim();
+  t = t.replace(/^صورة الخبر:\s*/i, "");
+  t = t.replace(/^المصدر[:：]\s*[^.،\n]{0,80}[.،]?\s*/i, "");
+  const outlets = [
+    "La Gazette du Fennec", "Gazette du Fennec",
+    "BBC Sport", "BBC Football", "Sky Sports", "The Guardian",
+    "Mundo Deportivo", "L'Équipe", "L’Équipe", "Lequipe",
+    "وكالة الأنباء الجزائرية", "الشروق", "النهار", "الخبر", "الوطن",
+    "BBC", "APS", "DZFoot", "Dzfoot", "Marca", "Kooora", "Goal", "beIN",
+  ].sort((a, b) => b.length - a.length);
+  const lower = t.toLowerCase();
+  for (const name of outlets) {
+    if (lower.startsWith(name.toLowerCase()) && /\s/.test(t.charAt(name.length))) {
+      t = t.slice(name.length).trim();
+      break;
+    }
+  }
+  return t.trim();
+}
+
 function stripHtml(value) {
   const raw = String(value || "")
     .replace(/<script[\s\S]*?<\/script>/gi, " ")
     .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<figcaption[\s\S]*?<\/figcaption>/gi, " ")
+    .replace(/<!--[\s\S]*?-->/g, " ")
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<\/p>/gi, "\n")
     .replace(/<[^>]+>/g, " ");
-  return text(decodeEntities(raw)).replace(/^صورة الخبر:\s*/i, "");
+  return stripLeadingSource(text(decodeEntities(raw)));
 }
 
 function imagesFromHtml(html) {
