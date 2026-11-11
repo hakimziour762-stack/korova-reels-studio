@@ -1,4 +1,4 @@
-export async function publishViaCloudflare(item, videoUrl, caption) {
+export async function publishViaCloudflare(item, videoUrl, caption, externalId) {
   const base = String(process.env.REELS_WORKER_URL || "").trim();
   const key = String(process.env.REELS_WORKER_KEY || "").trim();
   if (!base || !key) throw new Error("REELS_WORKER_URL and REELS_WORKER_KEY are required");
@@ -20,7 +20,7 @@ export async function publishViaCloudflare(item, videoUrl, caption) {
       video_url: videoUrl,
       title: String(item.title || "كوروفا").slice(0, 220),
       caption: String(caption || "").slice(0, 4000),
-      external_id: String(item.id || "").slice(0, 120),
+      external_id: String(externalId || item.id || "").slice(0, 120),
       kind: "news",
       audio_query: "",
       ig_audio: false,

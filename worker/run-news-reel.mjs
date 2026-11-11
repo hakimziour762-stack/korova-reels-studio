@@ -74,7 +74,7 @@ async function renderReel(item, workDir) {
   const args = [RENDER, "--title", item.title, "--body", item.body, "--icon", ICON, "--out", out];
   for (const image of images) args.push("--image", image);
   await run("python3", args);
-  const bed = ["fb-bed.mp3", "fb-bed.m4a", "fb-bed.wav"]
+  const bed = ["fb-bed.mp3", "fb-bed.mp3.mp3", "fb-bed.m4a", "fb-bed.wav"]
     .map((n) => path.join(ROOT, "assets", "music", n))
     .find((p) => existsSync(p));
   if (!bed) {
@@ -108,11 +108,17 @@ async function renderReel(item, workDir) {
 async function main() {
   const once = process.env.WORKER_ONCE !== "0";
   const publish = process.env.AUTO_PUBLISH === "1";
+  const force = process.env.FORCE_NEWS_REEL === "1";
   const seen = await loadSeen();
   const news = await fetchLatestNews(8);
-  const item = news.find((row) => row.id && !seen.has(String(row.id)));
+  const item = force
+    ? news[0]
+    : news.find((row) => row.id && !seen.has(String(row.id)));
   if (!item) {
-    console.log(JSON.stringify({ skipped: true, reason: "no unseen news", seen: seen.size }, null, 2));
+    console.log(JSON.stringify({ skipped: true, reason: "no unseen news", seen: seen.size, force }, null, 2));
+    if (force || process.env.GITHUB_EVENT_NAME === "workflow_dispatch") {
+      throw new Error("ما كاش خبر جديد للنشر. زيد مقال أخبار فالموقع، ولا Run مع force.");
+    }
     return;
   }
   const workDir = await mkdtemp(path.join(os.tmpdir(), "korova-news-"));
@@ -140,12 +146,13 @@ async function main() {
       return;
     }
 
-    const stored = await uploadNewsReel(item.id, localVideo, existsSync(localPoster) ? localPoster : null);
+    const publishId = force ? `${String(item.id).slice(0, 24)}-bed-${Date.now()}` : item.id;
+    const stored = await uploadNewsReel(publishId, localVideo, existsSync(localPoster) ? localPoster : null);
     const caption = newsCaption(item);
     const useBridge = !!(process.env.REELS_WORKER_URL && process.env.REELS_WORKER_KEY);
     let published;
     if (useBridge) {
-      published = await publishViaCloudflare(item, stored.videoUrl, caption);
+      published = await publishViaCloudflare(item, stored.videoUrl, caption, publishId);
     } else {
       const facebook = await publishFacebookReel(caption, stored.videoUrl);
       let instagram = null;
@@ -155,7 +162,7 @@ async function main() {
       } catch (error) {
         instagramError = error instanceof Error ? error.message : String(error);
       }
-      published = { facebook, instagram, audio, instagramError };
+      published = { facebook, instagram, instagramError };
       if (instagramError) throw new Error(`Facebook published, Instagram failed: ${instagramError}`);
     }
     seen.add(String(item.id));
