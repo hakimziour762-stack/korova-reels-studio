@@ -10,7 +10,7 @@ import { needsPermalinkFix, slugFromTitle, fileFromUrl } from "./korova-slug.mjs
 const args = new Set(process.argv.slice(2));
 const APPLY = args.has("--apply");
 const BLOG_ID = String(process.env.NEWS_BLOG_ID || "").trim() || "5853455550669758392";
-const MAX = Math.min(80, Math.max(1, Number(process.env.MAX_FIX || 40)));
+const MAX = Math.min(12, Math.max(1, Number(process.env.MAX_FIX || 8)));
 const SITE = "https://korovasa.blogspot.com/";
 
 function fail(msg) {
@@ -171,15 +171,32 @@ async function main() {
   let ok = 0;
   let failN = 0;
   for (const p of batch) {
-    try {
-      const url = await recreate(tok, p, p.slug);
-      ok++;
-      console.log("✅ " + p.slug + " → " + url);
-    } catch (e) {
-      failN++;
-      console.error("❌ " + fileFromUrl(p.url) + ": " + String(e.message || e));
+    let done = false;
+    for (let attempt = 0; attempt < 2 && !done; attempt++) {
+      try {
+        const url = await recreate(tok, p, p.slug);
+        ok++;
+        done = true;
+        console.log("✅ " + p.slug + " → " + url);
+      } catch (e) {
+        const msg = String(e.message || e);
+        if (/429|quota|exhausted/i.test(msg)) {
+          if (attempt === 0) {
+            console.log("كوتا بلوجر — انتظار 60ث ثم إعادة…");
+            await sleep(60000);
+            continue;
+          }
+          console.error("⛔ كوتا بلوجر. وقّفنا الدورة. عاود apply بعد ساعة، max_fix=8.");
+          failN++;
+          console.log("الخلاصة: نجح " + ok + " · فشل " + failN + "+كوتا · بقي الباقي");
+          return;
+        }
+        failN++;
+        done = true;
+        console.error("❌ " + fileFromUrl(p.url) + ": " + msg);
+      }
     }
-    await sleep(400);
+    await sleep(3000);
   }
   console.log("الخلاصة: نجح " + ok + " · فشل " + failN + " · بقي " + Math.max(0, todo.length - batch.length));
   if (failN && !ok) process.exit(1);
