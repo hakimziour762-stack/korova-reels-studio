@@ -41,6 +41,8 @@ jobs:
       REELS_WORKER_KEY: ${{ secrets.REELS_WORKER_KEY }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          lfs: true
       - uses: actions/cache@v4
         with:
           path: data/news-reels-seen.json
