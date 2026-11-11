@@ -84,8 +84,10 @@ async function renderReel(item, workDir) {
   const info = await stat(bed);
   const head = await readFile(bed);
   const start = head.subarray(0, 80).toString("utf8");
+  const preview = start.replace(/[^\t\n\r\x20-\x7e]/g, ".");
+  console.log(JSON.stringify({ bed: path.basename(bed), bytes: info.size, preview }, null, 2));
   if (info.size < 8000 || start.startsWith("version https://git-lfs") || start.startsWith("<!DOCTYPE") || start.startsWith("<html")) {
-    throw new Error("fb-bed.mp3 تالف أو مش ملف صوت. امسحو من GitHub و Upload من جديد الملف الأصلي من جهازك (مش نسخة من الشات).");
+    throw new Error(`fb-bed.mp3 تالف (${info.size} بايت، لازم مئات الكيلو على الأقل). امسحو من GitHub و Upload الملف الأصلي من الكمبيوتر.`);
   }
   const mixed = path.join(workDir, "news-reel-bed.mp4");
   await run("ffmpeg", [
