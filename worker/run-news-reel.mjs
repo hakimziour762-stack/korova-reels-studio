@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -80,6 +80,12 @@ async function renderReel(item, workDir) {
   if (!bed) {
     console.log("ما كاش assets/music/fb-bed.mp3 — فيسبوك بلا موسيقى مرخّصة");
     return out;
+  }
+  const info = await stat(bed);
+  const head = await readFile(bed);
+  const start = head.subarray(0, 80).toString("utf8");
+  if (info.size < 8000 || start.startsWith("version https://git-lfs") || start.startsWith("<!DOCTYPE") || start.startsWith("<html")) {
+    throw new Error("fb-bed.mp3 تالف أو مش ملف صوت. امسحو من GitHub و Upload من جديد الملف الأصلي من جهازك (مش نسخة من الشات).");
   }
   const mixed = path.join(workDir, "news-reel-bed.mp4");
   await run("ffmpeg", [
