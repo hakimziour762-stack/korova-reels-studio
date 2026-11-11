@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { fetchLatestNews } from "./news-source.mjs";
-import { newsCaption, publishFacebookReel, publishInstagramReel, searchMetaAudio } from "./news-publish.mjs";
+import { newsCaption, publishFacebookReel, publishInstagramReel } from "./news-publish.mjs";
 import { uploadNewsReel } from "./news-storage.mjs";
 import { publishViaCloudflare } from "./news-bridge.mjs";
 
@@ -74,6 +74,26 @@ async function renderReel(item, workDir) {
   const args = [RENDER, "--title", item.title, "--body", item.body, "--icon", ICON, "--out", out];
   for (const image of images) args.push("--image", image);
   await run("python3", args);
+  const bed = ["fb-bed.mp3", "fb-bed.m4a", "fb-bed.wav"]
+    .map((n) => path.join(ROOT, "assets", "music", n))
+    .find((p) => existsSync(p));
+  if (!bed) {
+    console.log("ما كاش assets/music/fb-bed.mp3 — فيسبوك بلا موسيقى مرخّصة");
+    return out;
+  }
+  const mixed = path.join(workDir, "news-reel-bed.mp4");
+  await run("ffmpeg", [
+    "-hide_banner", "-y",
+    "-i", out,
+    "-stream_loop", "-1", "-i", bed,
+    "-map", "0:v:0", "-map", "1:a:0",
+    "-c:v", "copy",
+    "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
+    "-shortest", "-movflags", "+faststart",
+    mixed,
+  ]);
+  await copyFile(mixed, out);
+  console.log("موسيقى مرخّصة:", path.basename(bed));
   return out;
 }
 
@@ -119,13 +139,11 @@ async function main() {
     if (useBridge) {
       published = await publishViaCloudflare(item, stored.videoUrl, caption);
     } else {
-      const query = process.env.IG_AUDIO_QUERY || "Thriller Countdown";
-      const audio = process.env.IG_AUDIO_ENABLED === "1" ? await searchMetaAudio(query) : null;
       const facebook = await publishFacebookReel(caption, stored.videoUrl);
       let instagram = null;
       let instagramError = null;
       try {
-        instagram = await publishInstagramReel(caption, stored.videoUrl, audio);
+        instagram = await publishInstagramReel(caption, stored.videoUrl, null);
       } catch (error) {
         instagramError = error instanceof Error ? error.message : String(error);
       }

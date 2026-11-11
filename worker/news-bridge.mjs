@@ -7,7 +7,6 @@ export async function publishViaCloudflare(item, videoUrl, caption) {
     throw new Error("REELS_WORKER_URL must be credential-free HTTPS");
   }
   target.searchParams.set("type", "reel_bridge_publish");
-  const audioQuery = String(process.env.IG_AUDIO_QUERY || "Thriller Countdown").trim() || "Thriller Countdown";
   const response = await fetch(target, {
     method: "POST",
     headers: {
@@ -17,14 +16,14 @@ export async function publishViaCloudflare(item, videoUrl, caption) {
     },
     body: JSON.stringify({
       rights_confirmed: true,
-      rights_note: "ريل أخبار كوروفا أصلي: تيتراج عربي على صور الخبر. إنتاج كوروفا.",
+      rights_note: "ريل أخبار كوروفا أصلي: تيتراج عربي على صور الخبر. إنتاج كوروفا. صوت مرخّص من assets/music/fb-bed.",
       video_url: videoUrl,
       title: String(item.title || "كوروفا").slice(0, 220),
       caption: String(caption || "").slice(0, 4000),
       external_id: String(item.id || "").slice(0, 120),
       kind: "news",
-      audio_query: audioQuery,
-      ig_audio: true,
+      audio_query: "",
+      ig_audio: false,
       source_url: String(item.link || videoUrl).slice(0, 500),
     }),
     signal: AbortSignal.timeout(180_000),
