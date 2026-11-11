@@ -12,9 +12,9 @@ on:
           - preview
           - apply
       max_fix:
-        description: "كم مقال في الدورة"
+        description: "كم مقال في الدورة (8 بسبب كوتا بلوجر)"
         required: false
-        default: "40"
+        default: "8"
 
 permissions:
   contents: read
