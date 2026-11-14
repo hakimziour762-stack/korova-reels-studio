@@ -352,14 +352,16 @@ function loadCaptionPosts() {
   return out;
 }
 
+function sleep(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
 async function publish(tok, post) {
   const slug = post.key && /^[a-z0-9-]{4,70}$/.test(post.key) ? post.key : slugFromTitle(post.title);
-  const url =
-    `https://www.googleapis.com/blogger/v3/blogs/${BLOG_ID}/posts?isDraft=` +
-    (LIVE ? "false" : "true");
-  const r = await fetch(url, {
+  const hdr = { Authorization: "Bearer " + tok, "Content-Type": "application/json" };
+  const base = `https://www.googleapis.com/blogger/v3/blogs/${BLOG_ID}/posts`;
+  const r = await fetch(base + "?isDraft=true", {
     method: "POST",
-    headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" },
+    headers: hdr,
     body: JSON.stringify({
       kind: "blogger#post",
       title: slug,
@@ -369,15 +371,20 @@ async function publish(tok, post) {
   });
   const j = await r.json();
   if (!r.ok) throw new Error("Blogger " + r.status + " " + JSON.stringify(j).slice(0, 300));
-  if (j.id && post.title && post.title !== slug) {
-    await fetch(
-      `https://www.googleapis.com/blogger/v3/blogs/${BLOG_ID}/posts/${encodeURIComponent(j.id)}`,
-      {
+  if (LIVE && j.id) {
+    await sleep(800);
+    const pub = await fetch(base + "/" + encodeURIComponent(j.id) + "/publish", { method: "POST", headers: hdr });
+    const live = await pub.json().catch(() => ({}));
+    if (pub.status === 429) throw new Error("Blogger 429");
+    if (live.url) j.url = live.url;
+    await sleep(1500);
+    if (post.title && post.title !== slug) {
+      await fetch(base + "/" + encodeURIComponent(j.id), {
         method: "PATCH",
-        headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" },
+        headers: hdr,
         body: JSON.stringify({ title: post.title }),
-      }
-    );
+      });
+    }
   }
   return j;
 }
