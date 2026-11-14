@@ -1,16 +1,15 @@
 #!/usr/bin/env node
 /**
- * إصلاح روابط بلوجر الوصفية.
- *   node scripts/korova-permalinks.mjs --preview
- *   node scripts/korova-permalinks.mjs --apply
- * الوصفي يُترك. blog-post_N و 26.html و 1-3.html يُعاد نشرها بسlug لاتيني ثم يُحذف القديم.
+ * إصلاح روابط بلوجر الوصفية — كل المقالات.
+ * الوصفي يُترك (الاستثناء). blog-post و 1-3-a و 51.html و 2019_xxx يُعاد نشرها بسlug لاتيني ثم يُحذف القديم.
+ * الساعي وحدو: 8 كل ساعة. ما تديرش Run زيادة. 429 → وقف.
  */
-import { needsPermalinkFix, slugFromTitle, fileFromUrl } from "./korova-slug.mjs";
+import { needsPermalinkFix, slugFromTitle, fileFromUrl, permalinkKind } from "./korova-slug.mjs";
 
 const args = new Set(process.argv.slice(2));
 const APPLY = args.has("--apply");
 const BLOG_ID = String(process.env.NEWS_BLOG_ID || "").trim() || "5853455550669758392";
-const MAX = Math.min(12, Math.max(1, Number(process.env.MAX_FIX || 8)));
+const MAX = Math.min(8, Math.max(1, Number(process.env.MAX_FIX || 8)));
 const SITE = "https://korovasa.blogspot.com/";
 
 function fail(msg) {
@@ -63,7 +62,7 @@ function api(tok, path, init = {}) {
 async function listAllPublic() {
   const out = [];
   let url = SITE + "feeds/posts/default?alt=json&max-results=50";
-  for (let n = 0; n < 30 && url; n++) {
+  for (let n = 0; n < 80 && url; n++) {
     const r = await fetch(url, { headers: { "User-Agent": "KorovaSite/1.0" } });
     if (!r.ok) throw new Error("feed HTTP " + r.status);
     const data = await r.json();
@@ -79,6 +78,7 @@ async function listAllPublic() {
         url: link,
         published: String((e.published && e.published.$t) || ""),
         labels: (e.category || []).map((c) => c.term).filter(Boolean),
+        kind: permalinkKind(link),
       });
     }
     url = "";
@@ -102,7 +102,7 @@ async function recreate(tok, post, slug) {
   const got = await api(tok, "/posts/" + encodeURIComponent(post.id));
   if (!got.ok) throw new Error("قراءة HTTP " + got.status);
   const full = await got.json();
-  const insert = await api(tok, "/posts?isDraft=false", {
+  const insert = await api(tok, "/posts?isDraft=true", {
     method: "POST",
     body: JSON.stringify({
       kind: "blogger#post",
@@ -114,6 +114,22 @@ async function recreate(tok, post, slug) {
   });
   const created = await insert.json().catch(() => ({}));
   if (!insert.ok || !created.id) throw new Error("إدراج HTTP " + insert.status + " " + JSON.stringify(created).slice(0, 180));
+  await sleep(800);
+  const pub = await api(tok, "/posts/" + encodeURIComponent(created.id) + "/publish", { method: "POST" });
+  const live0 = await pub.json().catch(() => ({}));
+  if (pub.status === 429) throw new Error("429");
+  if (!pub.ok && pub.status !== 200) {
+    await api(tok, "/posts/" + encodeURIComponent(created.id), { method: "DELETE" }).catch(() => {});
+    throw new Error("نشر HTTP " + pub.status);
+  }
+  await sleep(2000);
+  const check = await api(tok, "/posts/" + encodeURIComponent(created.id));
+  const live = check.ok ? await check.json() : live0;
+  const url = live.url || created.url || "";
+  if (needsPermalinkFix(url)) {
+    await api(tok, "/posts/" + encodeURIComponent(created.id), { method: "DELETE" });
+    throw new Error("الرابط الجديد ما زال غير وصفي: " + url);
+  }
   const arabic =
     String(post.title || "")
       .replace(/^كوروفاكوروفا/g, "")
@@ -123,25 +139,21 @@ async function recreate(tok, post, slug) {
     method: "PATCH",
     body: JSON.stringify({ title: arabic }),
   });
-  const check = await api(tok, "/posts/" + encodeURIComponent(created.id));
-  const live = check.ok ? await check.json() : created;
-  if (needsPermalinkFix(live.url || "")) {
-    await api(tok, "/posts/" + encodeURIComponent(created.id), { method: "DELETE" });
-    throw new Error("الرابط الجديد ما زال غير وصفي: " + (live.url || ""));
-  }
   const del = await api(tok, "/posts/" + encodeURIComponent(post.id), { method: "DELETE" });
   if (!(del.ok || del.status === 204 || del.status === 404)) {
-    throw new Error("حذف القديم HTTP " + del.status + " — الجديد: " + live.url);
+    throw new Error("حذف القديم HTTP " + del.status + " — الجديد: " + url);
   }
-  return live.url;
+  return url;
 }
 
 async function main() {
   const posts = await listAllPublic();
   const taken = new Set();
+  const kinds = {};
   for (const p of posts) {
+    kinds[p.kind] = (kinds[p.kind] || 0) + 1;
     const f = fileFromUrl(p.url).replace(/\.html$/, "");
-    if (f && !needsPermalinkFix(p.url)) taken.add(f);
+    if (f && p.kind === "descriptive") taken.add(f);
   }
   const todo = [];
   let skip = 0;
@@ -153,18 +165,19 @@ async function main() {
     const slug = uniqueSlug(slugFromTitle(p.title), taken);
     todo.push({ ...p, slug });
   }
-  console.log("=== روابط كوروفا ===");
+  console.log("=== روابط كوروفا — الموقع كامل ===");
   console.log("المفحوص: " + posts.length);
+  console.log("الأنواع: " + JSON.stringify(kinds));
   console.log("وصفي يُترك: " + skip);
   console.log("يحتاج إصلاح: " + todo.length);
-  console.log("هذه الدورة: " + Math.min(MAX, todo.length) + (APPLY ? " — تنفيذ" : " — معاينة"));
+  console.log("هذه الدورة: " + Math.min(MAX, todo.length) + (APPLY ? " — تنفيذ" : " — معاينة") + " (حد 8)");
   const batch = todo.slice(0, MAX);
   for (const p of batch) {
-    console.log("  " + fileFromUrl(p.url) + "  →  " + p.slug + ".html");
+    console.log("  [" + p.kind + "] " + fileFromUrl(p.url) + "  →  " + p.slug + ".html");
     console.log("    " + String(p.title).slice(0, 70));
   }
   if (!APPLY) {
-    console.log("\nمعاينة فقط. للتنفيذ: Run workflow → apply.");
+    console.log("\nمعاينة. الساعي يطبّق وحدو كل ساعة. ما تديرش Run زيادة.");
     return;
   }
   const tok = await token();
@@ -186,9 +199,9 @@ async function main() {
             await sleep(60000);
             continue;
           }
-          console.error("⛔ كوتا بلوجر. وقّفنا الدورة. عاود apply بعد ساعة، max_fix=8.");
+          console.error("⛔ كوتا بلوجر. وقّفنا الدورة. الباقي للساعة الجاية.");
           failN++;
-          console.log("الخلاصة: نجح " + ok + " · فشل " + failN + "+كوتا · بقي الباقي");
+          console.log("الخلاصة: نجح " + ok + " · فشل " + failN + "+كوتا · بقي " + Math.max(0, todo.length - ok));
           return;
         }
         failN++;
