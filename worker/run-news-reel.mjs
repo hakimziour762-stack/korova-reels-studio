@@ -142,11 +142,15 @@ async function renderReel(item, workDir) {
     }
   }
   if (!images.length) {
-    // 🆕 ما نكسروش الـrun — نصنعو بطاقة عنوان
+    /* 🆕 v2.3 — بطاقة العنوان ماشي حلّ: ريل بصورة مصطنعة ما عندو معنى.
+       إلا ALLOW_TITLE_CARD=1 كنرجعو ليها كحل أخير فقط. */
+    if (String(process.env.ALLOW_TITLE_CARD || "0").trim() !== "1") {
+      return null;   // ⇒ الـpicker كيدوز للخبر اللي من بعدو
+    }
     const card = await titleCard(item, workDir);
     if (!card) throw new Error(`No news image — "${item.title}" بلا صور، وبطاقة العنوان ما تصنعتش`);
     images.push(card);
-    console.log("🖼️ الخبر بلا صورة — استعملنا بطاقة عنوان");
+    console.log("🖼️ الخبر بلا صورة — استعملنا بطاقة عنوان (ALLOW_TITLE_CARD=1)");
   }
   const out = path.join(workDir, "news-reel.mp4");
   /* ✂️ --body إجباري فـrender_news_reel.py ⇒ عمّرو دايمًا.
@@ -166,11 +170,19 @@ async function renderReel(item, workDir) {
     const simple = cleanBody.split(" ").slice(0, 12).join(" ");
     await run("python3", buildArgs(simple || " "));
   }
+  /* 🎵 v2.3 — الموسيقى غير للفيسبوك.
+     إنستغرام كتزيد هي الموسيقى (IG_AUDIO_QUERY) فوق الصوت،
+     وإلا خلّينا fb-bed ⇒ تصير جوج موسيقى فوق بعضها. */
+  const wantBed = String(process.env.FB_MUSIC_BED || "1").trim() !== "0";
+  if (!wantBed) {
+    console.log("🎵 fb-bed مطفّي (FB_MUSIC_BED=0) — الموسيقى من إنستغرام برك");
+    return out;
+  }
   const bed = ["fb-bed.mp3", "fb-bed.mp3.mp3", "fb-bed.m4a", "fb-bed.wav"]
     .map((n) => path.join(ROOT, "assets", "music", n))
     .find((p) => existsSync(p));
   if (!bed) {
-    console.log("ما كاش assets/music/fb-bed.mp3 — فيسبوك بلا موسيقى مرخّصة");
+    console.log("ما كاش assets/music/fb-bed.mp3 — بلا موسيقى");
     return out;
   }
   const info = await stat(bed);
@@ -269,6 +281,11 @@ async function main() {
   await mkdir(workDir, { recursive: true });
   try {
     const videoPath = await renderReel(item, workDir);
+    if (!videoPath) {
+      console.log(JSON.stringify({ skipped: true, reason: "picked story has no image", title: item.title }, null, 2));
+      console.log("::warning::الخبر المختار بلا صورة — دوزنا ليه. (الـpicker خاصو يجيب واحد بصورة)");
+      return;
+    }
     const posterPath = videoPath.replace(/\.mp4$/i, ".jpg");
     const localVideo = path.join(ROOT, "news-reel.mp4");
     const localPoster = path.join(ROOT, "news-reel.jpg");
