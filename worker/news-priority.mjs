@@ -112,6 +112,26 @@ const norm = (s) => decode(s).toLowerCase()
   .replace(/[^\p{L}\p{N} ]/gu, " ")
   .replace(/\s+/g, " ").trim();
 
+/* 🖼️ استخراج الصور من الفيد: media:content · media:thumbnail · enclosure · <img> فـالوصف */
+export function extractImages(block, summary) {
+  const found = [];
+  const push = (u) => {
+    if (!u) return;
+    let s = decode(u).trim();
+    if (s.startsWith("//")) s = "https:" + s;
+    if (!/^https?:\/\//i.test(s)) return;
+    if (!found.includes(s)) found.push(s);
+  };
+  for (const m of block.matchAll(/<media:content[^>]*\burl=["']([^"']+)["']/gi)) push(m[1]);
+  for (const m of block.matchAll(/<media:thumbnail[^>]*\burl=["']([^"']+)["']/gi)) push(m[1]);
+  for (const m of block.matchAll(/<enclosure[^>]*\burl=["']([^"']+)["'][^>]*>/gi)) {
+    const tag = m[0];
+    if (/type=["']image\//i.test(tag) || /\.(jpe?g|png|webp)(\?|$)/i.test(m[1])) push(m[1]);
+  }
+  for (const m of String(summary || "").matchAll(/<img[^>]+src=["']([^"']+)["']/gi)) push(m[1]);
+  return found.slice(0, 5);
+}
+
 export function parseFeed(xml, source) {
   const out = [];
   const blocks = xml.match(/<(item|entry)\b[\s\S]*?<\/(item|entry)>/gi) || [];
@@ -124,12 +144,14 @@ export function parseFeed(xml, source) {
     const date = pick("pubDate") || pick("published") || pick("updated") || pick("dc:date");
     const t = Date.parse(date);
     const items = (b.match(/<source[^>]*>([\s\S]*?)<\/source>/gi) || []).map((x) => decode(x));
+    const summaryText = pick("description") || pick("summary") || pick("content");
     out.push({
       title: pick("title"),
+      images: extractImages(b, b),
       url: link || "",
       publishedAt: Number.isFinite(t) ? t : 0,
       rawDate: date,
-      summary: pick("description") || pick("summary") || pick("content"),
+      summary: summaryText,
       source: source.id,
       sourceKind: source.kind,
       sourceLang: source.lang,
@@ -221,6 +243,37 @@ export function pickBest(stories, { now = Date.now(), seenTitles = [] } = {}) {
 }
 
 // ─────────────────────────────────────────────────────────────
+// 4.b) صورة مضمونة — og:image إلا الفيد ما عطاناش
+// ─────────────────────────────────────────────────────────────
+async function ogImage(url, timeoutMs = 9000) {
+  try {
+    const r = await fetch(url, {
+      headers: { "User-Agent": "KorovaReelsBot/1.0 (+https://korovasa.blogspot.com)", Accept: "text/html,*/*" },
+      signal: AbortSignal.timeout(timeoutMs),
+      redirect: "follow",
+    });
+    if (!r.ok) return null;
+    const html = (await r.text()).slice(0, 400000);
+    const m = html.match(/<meta[^>]+(?:property|name)=["'](?:og:image|og:image:secure_url|twitter:image)["'][^>]+content=["']([^"']+)["']/i)
+      || html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["'](?:og:image|twitter:image)["']/i);
+    if (!m) return null;
+    let u = decode(m[1]).trim();
+    if (u.startsWith("//")) u = "https:" + u;
+    return /^https?:\/\//i.test(u) ? u : null;
+  } catch { return null; }
+}
+
+/** ⚠️ render_news_reel.py كيطيح بلا صورة — إذن لازم صورة واحدة على الأقل */
+export async function ensureImages(story, { max = 3 } = {}) {
+  const imgs = Array.isArray(story.images) ? [...story.images] : [];
+  if (!imgs.length && story.url) {
+    const og = await ogImage(story.url);
+    if (og) imgs.push(og);
+  }
+  return { ...story, images: [...new Set(imgs)].slice(0, max) };
+}
+
+// ─────────────────────────────────────────────────────────────
 // 5) الجلب
 // ─────────────────────────────────────────────────────────────
 export async function fetchAll({ sources = SOURCES, timeoutMs = 12000 } = {}) {
@@ -258,12 +311,26 @@ export function dedupe(stories) {
  * الدالة الرئيسية اللي كتنادى من run-news-reel.mjs
  * @returns {Promise<null|object>}
  */
-export async function pickTopStory({ seenIds = [], seenTitles = [], now = Date.now(), sources = SOURCES } = {}) {
+export async function pickTopStory({ seenIds = [], seenTitles = [], now = Date.now(), sources = SOURCES, requireImage = true } = {}) {
   const { stories, errors } = await fetchAll({ sources });
-  let fresh = dedupe(stories).filter((s) => !seenIds.includes(s.url));
+  const fresh = dedupe(stories).filter((s) => !seenIds.includes(s.url));
   const { picked, ranked } = pickBest(fresh, { now, seenTitles });
   if (!picked) return null;
-  return { ...picked, alternates: ranked.slice(1, 6).map((r) => ({ title: r.title, score: r.score, tier: r.tier })), feedErrors: errors };
+
+  /* 🖼️ أول خبر من الترتيب عندو صورة — ريل بلا صورة ما كيتصنعش */
+  const candidates = ranked.slice(0, 6);
+  for (const cand of candidates) {
+    const withImg = await ensureImages(cand);
+    if (!requireImage || withImg.images.length) {
+      return {
+        ...withImg,
+        alternates: ranked.filter((r) => r.url !== cand.url).slice(0, 5)
+          .map((r) => ({ title: r.title, score: r.score, tier: r.tier })),
+        feedErrors: errors,
+      };
+    }
+  }
+  return { ...picked, images: [], noImage: true, alternates: [], feedErrors: errors };
 }
 
 // ─────────────────────────────────────────────────────────────
