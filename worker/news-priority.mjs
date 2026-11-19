@@ -37,6 +37,18 @@ export const SOURCES = [
   { id: "gnews-ar", kind: "media", lang: "ar", weight: 20, url: "https://news.google.com/rss/search?q=%D9%83%D8%B1%D8%A9+%D8%A7%D9%84%D9%82%D8%AF%D9%85+when:1d&hl=ar&gl=DZ&ceid=DZ:ar" },
   { id: "gnews-dz", kind: "media", lang: "ar", weight: 24, url: "https://news.google.com/rss/search?q=%D8%A7%D9%84%D8%AE%D8%B6%D8%B1+%D8%A3%D9%88+%D8%A7%D9%84%D9%85%D9%86%D8%AA%D8%AE%D8%A8+%D8%A7%D9%84%D8%AC%D8%B2%D8%A7%D8%A6%D8%B1%D9%8A+when:2d&hl=ar&gl=DZ&ceid=DZ:ar" },
   { id: "gnews-mercato", kind: "media", lang: "ar", weight: 18, url: "https://news.google.com/rss/search?q=%D8%A7%D9%86%D8%AA%D9%82%D8%A7%D9%84%D8%A7%D8%AA+%D9%83%D8%B1%D8%A9+%D8%A7%D9%84%D9%82%D8%AF%D9%85+when:2d&hl=ar&gl=DZ&ceid=DZ:ar" },
+
+  /* 🆕 v1.5 — مصادر عربية مباشرة (ماشي Google News).
+     Google كيرفض IP تاع GitHub Actions بـ503 — هادو تأكدنا بلي كيخدمو (200 + items). */
+  { id: "dzfoot",    kind: "media", lang: "ar", weight: 30, url: "https://www.dzfoot.com/feed" },
+  { id: "echorouk",  kind: "media", lang: "ar", weight: 28, url: "https://www.echoroukonline.com/feed" },
+  { id: "echorouk-sp", kind: "media", lang: "ar", weight: 26, url: "https://www.echoroukonline.com/sport/feed" },
+  { id: "ennahar",   kind: "media", lang: "ar", weight: 26, url: "https://www.ennaharonline.com/feed" },
+  { id: "ennahar-sp", kind: "media", lang: "ar", weight: 24, url: "https://www.ennaharonline.com/sport/feed" },
+  { id: "aljazeera", kind: "media", lang: "ar", weight: 26, url: "https://www.aljazeera.net/rss" },
+  { id: "hespress",  kind: "media", lang: "ar", weight: 24, url: "https://www.hespress.com/sport/feed" },
+  { id: "sabq-dz",   kind: "media", lang: "ar", weight: 22, url: "https://www.sabqpress.dz/feed" },
+
 ];
 
 // ─────────────────────────────────────────────────────────────
@@ -94,8 +106,10 @@ export const CFG = {
   // 🔴 v1.3: "ar-only" — خبر بالإنجليزية ما عندو حتى معنى (شكوى المستخدم).
   // بدّلها بـ NEWS_LANG=ar-first ولا any إلا بغيت.
   languageMode: process.env.NEWS_LANG || "ar-only",
-  // بالعربية كاين CAF/FIFA عبر فيدات Google News، بصح إلا حبست الطبقات العليا:
-  languageFallback: true,   // ما لقيناش عربي إطلاقًا ⇒ كنقبلو أي لغة (باش ما نحبسوش
+  /* 🔴 صارم: ما كاينش رجوع للإنجليزية.
+     ما لقيناش عربي ⇒ ما ننشروش (exit 0) — خير من ريل بالإنجليزية بلا معنى.
+     بغيت ترجع لل Ingliziya؟ NEWS_LANG_FALLBACK=1 */
+  languageFallback: process.env.NEWS_LANG_FALLBACK === "1",
   allowNoImage: false,        // 🆕 خبر بلا صورة ما يمشيش للريل
   tierFirst: true,            // 🆕 الطبقة أهم من النقطة
   titleMinLen: 25,
@@ -271,7 +285,7 @@ export function pickBest(stories, opts = {}) {
   const before = stories.length;
   if (mode === "ar-only") {
     const ar = stories.filter(isArabic);
-    if (ar.length >= 3) stories = ar;
+    if (ar.length >= 1) stories = ar;
     else if (CFG.languageFallback) console.log(`⚠️ غير ${ar.length} خبر عربي — كنقبلو كل اللغات هاد المرة`);
     else stories = ar;
   }
@@ -356,18 +370,42 @@ export async function ensureImages(story, { max = 3, resolvePublisher = true } =
 // ─────────────────────────────────────────────────────────────
 // 5) الجلب
 // ─────────────────────────────────────────────────────────────
+/* 🔁 v1.4 — Google News كيرفض IP ديال GitHub Actions (HTTP 503).
+   كنعاودو 3 مرات بـUA مختلف + انتظار متزايد.
+   وإلا بقى 503، المصادر العربية البديلة (اللي ماشي Google) كتكمّل الخدمة. */
+const UA_POOL = [
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15",
+  "KorovaReelsBot/1.0 (+https://korovasa.blogspot.com)",
+];
+
+async function fetchWithRetry(src, timeoutMs = 12000, tries = 3) {
+  let lastErr = null;
+  for (let i = 0; i < tries; i++) {
+    try {
+      const r = await fetch(src.url, {
+        headers: {
+          "User-Agent": UA_POOL[i % UA_POOL.length],
+          Accept: "application/rss+xml, application/atom+xml, application/xml, text/xml, */*",
+          "Accept-Language": src.lang === "ar" ? "ar,fr;q=0.8,en;q=0.5" : "en;q=0.9",
+          "Cache-Control": "no-cache",
+        },
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!r.ok) throw new Error(`${src.id}: HTTP ${r.status}`);
+      return parseFeed(await r.text(), src);
+    } catch (error) {
+      lastErr = error;
+      // 503/429/stalled ⇒ نعاودو؛ 404 ⇒ لا (المصدر ميّت)
+      if (/HTTP 40[13]|HTTP 404/.test(String(error && error.message))) break;
+      if (i < tries - 1) await new Promise((res) => setTimeout(res, 1200 * (i + 1)));
+    }
+  }
+  throw lastErr;
+}
+
 export async function fetchAll({ sources = SOURCES, timeoutMs = 12000 } = {}) {
-  const results = await Promise.allSettled(sources.map(async (src) => {
-    const r = await fetch(src.url, {
-      headers: {
-        "User-Agent": "KorovaReelsBot/1.0 (+https://korovasa.blogspot.com)",
-        Accept: "application/rss+xml, application/atom+xml, application/xml, text/xml, */*",
-      },
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (!r.ok) throw new Error(`${src.id}: HTTP ${r.status}`);
-    return parseFeed(await r.text(), src);
-  }));
+  const results = await Promise.allSettled(sources.map((src) => fetchWithRetry(src, timeoutMs)));
   const all = [];
   const errors = [];
   results.forEach((r, i) => {
@@ -478,19 +516,22 @@ if (isMain) {
 function selfTest() {
   const now = Date.parse("2026-11-19T20:00:00Z");
   const h = (n) => new Date(now - n * 3600e3).toISOString();
-  const S = (title, hours, source = "bbc", kind = "media", w = 22) =>
-    ({ title, url: "u:" + title, publishedAt: Date.parse(h(hours)), source, sourceKind: kind, sourceLang: "en", sourceWeight: w, summary: "" });
+  const S = (title, hours, source = "bbc", kind = "media", w = 22, lang = "en") =>
+    ({ title, url: "u:" + title, publishedAt: Date.parse(h(hours)), source, sourceKind: kind, sourceLang: lang, sourceWeight: w, summary: "" });
 
+  /* 🆕 v1.5 — الوضع الافتراضي = ar-only، إذن الفيكستورات لازم تكون عربية
+     (مع خبر إنجليزي واحد باش نتأكدو بلي كيتنحى). */
   const cases = [
-    S("Real Madrid agree deal for a new midfielder", 2),                 // نادي كبير + حديث
-    S("FIFA announces new rules for the Club World Cup", 6, "fifa", "official", 30), // مؤسسة
-    S("Algeria national team name new squad for AFCON", 20, "gnews-dz", "media", 24), // منتخب
-    S("Local league round-up: results from the weekend", 1),             // عام + حديث
-    S("Old transfer rumour from last month", 300),                       // قديم ⇒ مرفوض
-    S("Real Madrid agree deal for a new midfielder", 1.5),               // نفس الخبر من مصدر ثاني ⇒ dedupe
+    S("ريال مدريد يتفق على ضم لاعب وسط جديد", 2, "bbc", "media", 22, "ar"),                 // نادي كبير + حديث
+    S("الفيفا تعلن قواعد جديدة لكأس العالم للأندية", 6, "fifa", "official", 30, "ar"),      // مؤسسة
+    S("المنتخب الجزائري يعلن قائمته لكأس أمم أفريقيا", 20, "gnews-dz", "media", 24, "ar"),  // منتخب
+    S("دوري محلي: نتائج مباريات نهاية الأسبوع", 1, "bbc", "media", 22, "ar"),               // عام + حديث
+    S("شائعة انتقال قديمة من الشهر الماضي", 300, "bbc", "media", 22, "ar"),                 // قديم ⇒ مرفوض
+    S("ريال مدريد يتفق على ضم لاعب وسط جديد", 1.5, "sky", "media", 20, "ar"),               // dedupe
+    S("Real Madrid agree deal for a new midfielder", 1, "guardian", "media", 20, "en"),      // 🇬🇧 لازم يتنحى
   ];
   const uniq = dedupe(cases);
-  console.log("بعد الديدوب:", uniq.length, "(لازم 5)");
+  console.log("بعد الديدوب:", uniq.length, "(لازم 5: 6 خبر عربي − 1 مكرر)");
 
   const { picked, ranked } = pickBest(uniq, { now });
   console.log("\nالترتيب:");
@@ -498,10 +539,12 @@ function selfTest() {
 
   const checks = [
     ["الخبر القديم تنحى", !ranked.some((r) => /Old transfer rumour/.test(r.title))],
-    ["الديدوب خدم", uniq.length === 5],
-    ["مؤسسة (FIFA) فوق نادي عادي", ranked.findIndex((r) => /FIFA/.test(r.title)) < ranked.findIndex((r) => /Local league/.test(r.title))],
-    ["المنتخب/الجزائر فـالطوب 3", ranked.slice(0, 3).some((r) => /Algeria/.test(r.title))],
+    ["الديدوب خدم", uniq.length === 6],
+    ["مؤسسة (FIFA) فوق نادي عادي", ranked.findIndex((r) => /الفيفا/.test(r.title)) === 0],
+    ["المنتخب/الجزائر فـالطوب 3", ranked.slice(0, 3).some((r) => /الجزائر/.test(r.title))],
     ["فيه خبر مختار", !!picked],
+    ["🚫 الخبر الإنجليزي تنظحّى", picked && !/[A-Za-z]{4,}/.test(picked.title)],
+    ["✅ المختار عربي", picked && /[\u0600-\u06FF]/.test(picked.title)],
   ];
   let ok = true;
   console.log("");
