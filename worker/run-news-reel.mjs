@@ -130,6 +130,45 @@ async function titleCard(item, workDir) {
   }
 }
 
+const IG_PENDING_RE = /IN_PROGRESS|pending|partial|instagram:processing|ما كملش المعالجة/i;
+
+/* 🔁 النشر عبر الجسر مع تأنّي على معالجة إنستغرام */
+async function publishWithIgRetry(item, videoUrl, caption, publishId) {
+  const waits = [0, 30000, 60000];
+  let last = null;
+  for (const wait of waits) {
+    if (wait) {
+      console.log(`⏳ إنستغرام مازال كيعالج — كنستنّاو ${wait / 1000}s وكنعاودو…`);
+      await new Promise((r) => setTimeout(r, wait));
+    }
+    try {
+      /* ⚠️ external_id فريد لكل محاولة — الـWorker كيخزّن النتيجة ويعاود يرجّعها
+         إلا تعاود بنفس المعرف. باش الـretry يخدم فعلاً، كنبدّلو فكل محاولة. */
+      const attemptId = wait ? `${publishId}-r${wait / 1000}` : publishId;
+      const res = await publishViaCloudflare(item, videoUrl, caption, attemptId);
+      last = res;
+      const igPending = res && res.instagram && (res.instagram.pending || res.instagram.phase === "processing");
+      const fbOk = !!(res && res.facebook && (res.facebook.success || res.facebook.permalink));
+      if (!igPending) return res;
+      console.log(JSON.stringify({ ig_pending: true, fb_ok: fbOk, ig: res.instagram }, null, 2));
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      if (!IG_PENDING_RE.test(msg)) throw error;      // فشل حقيقي
+      console.log(`⏳ (استثناء) إنستغرام كيعالج: ${msg.slice(0, 140)}`);
+      last = last || { instagram: { pending: true, error: msg } };
+    }
+  }
+  /* بقى pending — ماشي فشل: الـWorker كيكمّل */
+  console.log("::warning::إنستغرام مازال كيعالج — الريل متنشر على فيسبوك، وإنستغرام غادي يكمل وحدو.");
+  return {
+    ...(last || {}),
+    success: true,
+    partial: true,
+    instagram_pending: true,
+    note: "IG processing — يتأكّد من ?type=reel_status",
+  };
+}
+
 async function renderReel(item, workDir) {
   const images = [];
   for (const [index, url] of (item.images || []).slice(0, MAX_IMAGES).entries()) {
@@ -211,10 +250,13 @@ async function renderReel(item, workDir) {
 
 /* ═══════════════ اختيار الخبر (v2.0) ═══════════════ */
 async function chooseNews(seen, force) {
-  const mode = String(process.env.NEWS_PICK || "rss").toLowerCase();   // auto | rss | blog
+  /* 🔴 v2.4 — الافتراضي ولّى "rss".
+     قبل كان "auto" ⇒ البلوق كيتجرّب الأول ⇒ كيرجع نفس المقال القديم
+     (post-8503234427133119462) كل مرة. البلوق غير إلا NEWS_PICK=blog. */
+  const mode = String(process.env.NEWS_PICK || "rss").toLowerCase();   // rss (افتراضي) | blog | auto
   const seenIds = force ? [] : [...seen];
 
-  if (mode !== "rss") {
+  if (mode === "blog" || mode === "auto") {
     // المسار القديم (البلوق) — نجرّبوه، وإلا ما لقاش جديد كندوزو للـRSS
     try {
       const news = await fetchLatestNews(8);
@@ -251,6 +293,12 @@ async function chooseNews(seen, force) {
     debug: pick.debug,
     feed_errors: pick.feedErrors,
   }, null, 2));
+
+  /* 🛡️ حماية أخيرة: إلا كان الرابط ولا العنوان سبق تنشر ⇒ ما نعاودوهش */
+  if (!force && pick.url && seen.has(String(pick.url))) {
+    console.log("::warning::الخبر المختار سبق تنشر — ما نعاودوهش");
+    return null;
+  }
 
   return {
     id: pick.url || pick.title,           // ⚠️ الديدوب = الرابط (ماشي post-…)
@@ -307,13 +355,18 @@ async function main() {
       return;
     }
 
-    const publishId = force ? `${String(item.id).slice(0, 24)}-bed-${Date.now()}` : String(item.id).slice(0, 120);
+    /* 🔑 publishId فريد لكل خبر — وإلا الـWorker كيشوفو "deduplicated" ويرجع
+       نفس الريل القديم (hada li wqa: external_id 2011625439505809). */
+    const publishId = `${String(item.id).slice(0, 60)}-${Date.now().toString(36)}`;
     const stored = await uploadNewsReel(publishId, localVideo, existsSync(localPoster) ? localPoster : null);
     const caption = newsCaption(item);
     const useBridge = !!(process.env.REELS_WORKER_URL && process.env.REELS_WORKER_KEY);
     let published;
     if (useBridge) {
-      published = await publishViaCloudflare(item, stored.videoUrl, caption, publishId);
+      /* 🆕 v2.5 — إنستغرام كيعالج الفيديو (IN_PROGRESS) ⇒ ماشي فشل.
+         كيتعاود النداء مرتين بعد 30 و60 ثانية، وإلا بقى pending كنسجّلوه
+         ::warning:: و exit 0 — الـWorker كيكمّل المعالجة وحدو. */
+      published = await publishWithIgRetry(item, stored.videoUrl, caption, publishId);
     } else {
       const facebook = await publishFacebookReel(caption, stored.videoUrl);
       let instagram = null;
@@ -325,6 +378,12 @@ async function main() {
       }
       published = { facebook, instagram, instagramError };
       if (instagramError) throw new Error(`Facebook published, Instagram failed: ${instagramError}`);
+    }
+    if (published && (published.deduplicated === true
+        || (published.facebook && published.facebook.duplicate === true && published.facebook.success !== true))) {
+      /* الـWorker شافو مكرر ⇒ ما تنشر والو. ما نسجّلوهش كـ"تم". */
+      console.log("::error::الـWorker رجع «مكرر» — الريل ما تنشرش. next run غادي يجيب خبر آخر.");
+      process.exit(0);
     }
     seen.add(String(item.id));
     await saveSeen(seen);
