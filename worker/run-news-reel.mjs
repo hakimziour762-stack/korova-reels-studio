@@ -9,7 +9,7 @@ import { newsCaption, publishFacebookReel, publishInstagramReel } from "./news-p
 import { uploadNewsReel } from "./news-storage.mjs";
 import { publishViaCloudflare } from "./news-bridge.mjs";
 /* 🆕 v2.0 — اختيار الخبر: أحدث + أولوية للأندية/المنتخبات/المؤسسات + ضمان صورة */
-import { pickTopStory } from "./news-priority.mjs";
+import { pickTopStory, cleanText } from "./news-priority.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const RENDER = path.join(ROOT, "scripts", "render_news_reel.py");
@@ -149,20 +149,22 @@ async function renderReel(item, workDir) {
     console.log("🖼️ الخبر بلا صورة — استعملنا بطاقة عنوان");
   }
   const out = path.join(workDir, "news-reel.mp4");
-  // ✂️ body قصير: Pango بعض المرات كيطيح على نص طويل/غريب
-  const safeBody = String(item.body || "")
-    .replace(/\s+/g, " ").trim().slice(0, 260);
-  const buildArgs = (withBody) => {
-    const args = [RENDER, "--title", item.title, "--icon", ICON, "--out", out];
-    if (withBody && safeBody) args.push("--body", safeBody);
+  /* ✂️ --body إجباري فـrender_news_reel.py ⇒ عمّرو دايمًا.
+     v2.2: ننظّفو النص (RTL marks + &nbsp;) قبل ما يمشي لـPango،
+     وإلا شكون: "Entity name nbsp is not known" ⇒ render كيطيح. */
+  const cleanBody = cleanText(item.body).slice(0, 240) || " ";
+  const cleanTitle = cleanText(item.title).slice(0, 180) || "خبر من كوروفا";
+  const buildArgs = (body) => {
+    const args = [RENDER, "--title", cleanTitle, "--body", body || " ", "--icon", ICON, "--out", out];
     for (const image of images) args.push("--image", image);
     return args;
   };
   try {
-    await run("python3", buildArgs(true));
+    await run("python3", buildArgs(cleanBody));
   } catch (error) {
-    console.log("⚠️ render طاح بالنص — كنعاودو بلا body:", error instanceof Error ? error.message : error);
-    await run("python3", buildArgs(false));
+    console.log("⚠️ render طاح — كنعاودو بنص مبسّط:", error instanceof Error ? error.message : error);
+    const simple = cleanBody.split(" ").slice(0, 12).join(" ");
+    await run("python3", buildArgs(simple || " "));
   }
   const bed = ["fb-bed.mp3", "fb-bed.mp3.mp3", "fb-bed.m4a", "fb-bed.wav"]
     .map((n) => path.join(ROOT, "assets", "music", n))
@@ -240,8 +242,8 @@ async function chooseNews(seen, force) {
 
   return {
     id: pick.url || pick.title,           // ⚠️ الديدوب = الرابط (ماشي post-…)
-    title: pick.title,
-    body: (pick.summary || "").slice(0, 900),
+    title: cleanText(pick.title),
+    body: cleanText(pick.summary).slice(0, 900),
     images: pick.images || [],
     source: pick.source,
     tier: pick.tier,
