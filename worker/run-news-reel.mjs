@@ -211,7 +211,7 @@ async function renderReel(item, workDir) {
 
 /* ═══════════════ اختيار الخبر (v2.0) ═══════════════ */
 async function chooseNews(seen, force) {
-  const mode = String(process.env.NEWS_PICK || "auto").toLowerCase();   // auto | rss | blog
+  const mode = String(process.env.NEWS_PICK || "rss").toLowerCase();   // auto | rss | blog
   const seenIds = force ? [] : [...seen];
 
   if (mode !== "rss") {
