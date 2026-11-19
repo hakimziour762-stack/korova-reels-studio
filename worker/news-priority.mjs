@@ -1,0 +1,348 @@
+/**
+ * KOROVA — اختيار الخبر للريل: أحدث خبر + أولوية للأندية والمنتخبات والمؤسسات الكبرى
+ * v1.0 — بلا أي dependency (ما كاينش npm install)
+ *
+ * الاستعمال:
+ *   node news-priority.mjs --dry                 # يشوف شنو غادي يختار (بلا ما ينشر)
+ *   node news-priority.mjs --json picked.json    # يحفظ النتيجة
+ *   node news-priority.mjs --self-test           # اختبار المنطق محليًا
+ *
+ * من داخل run-news-reel.mjs:
+ *   import { pickTopStory } from "./news-priority.mjs";
+ *   const pick = await pickTopStory({ seenIds, now: Date.now() });
+ *   if (!pick) return { skipped: "ما لقيناش خبر جديد" };
+ */
+
+// ─────────────────────────────────────────────────────────────
+// 1) المصادر   (زيد/حيّد كما تحب — كلشي فـبلاصة وحدة)
+//    • Google News RSS مستقر وما كيتعطّلش، وكيقبل بحث عربي/إنجليزي
+//    • فيدات رسمية كتعطي أولوية أعلى (official)
+// ─────────────────────────────────────────────────────────────
+export const SOURCES = [
+  // ── رسمي (أعلى ثقة) ────────────────────────────────────────
+  { id: "uefa",     kind: "official", lang: "en", weight: 30, url: "https://www.uefa.com/rssfeed/news/uefa.com/latest/news.rss" },
+  { id: "fifa",     kind: "official", lang: "en", weight: 30, url: "https://www.fifa.com/rss/index.xml" },
+  { id: "caf",      kind: "official", lang: "en", weight: 28, url: "https://www.cafonline.com/rss/news" },
+  { id: "faf",      kind: "official", lang: "ar", weight: 26, url: "https://news.google.com/rss/search?q=%D8%A7%D9%84%D8%A7%D8%AA%D8%AD%D8%A7%D8%AF+%D8%A7%D9%84%D8%AC%D8%B2%D8%A7%D8%A6%D8%B1%D9%8A+%D9%84%D9%83%D8%B1%D8%A9+%D8%A7%D9%84%D9%82%D8%AF%D9%85&hl=ar&gl=DZ&ceid=DZ:ar" },
+
+  // ── وكالات/صحافة كبيرة ─────────────────────────────────────
+  { id: "bbc",      kind: "media", lang: "en", weight: 22, url: "https://feeds.bbci.co.uk/sport/football/rss.xml" },
+  { id: "guardian", kind: "media", lang: "en", weight: 20, url: "https://www.theguardian.com/football/rss" },
+  { id: "sky",      kind: "media", lang: "en", weight: 20, url: "https://www.skysports.com/rss/12040" },
+  { id: "espn",     kind: "media", lang: "en", weight: 18, url: "https://www.espn.com/espn/rss/soccer/news" },
+  { id: "reuters",  kind: "media", lang: "en", weight: 24, url: "https://news.google.com/rss/search?q=football+when:1d+site:reuters.com&hl=en-US&gl=US&ceid=US:en" },
+
+  // ── عربي ──────────────────────────────────────────────────
+  { id: "gnews-ar", kind: "media", lang: "ar", weight: 20, url: "https://news.google.com/rss/search?q=%D9%83%D8%B1%D8%A9+%D8%A7%D9%84%D9%82%D8%AF%D9%85+when:1d&hl=ar&gl=DZ&ceid=DZ:ar" },
+  { id: "gnews-dz", kind: "media", lang: "ar", weight: 24, url: "https://news.google.com/rss/search?q=%D8%A7%D9%84%D8%AE%D8%B6%D8%B1+%D8%A3%D9%88+%D8%A7%D9%84%D9%85%D9%86%D8%AA%D8%AE%D8%A8+%D8%A7%D9%84%D8%AC%D8%B2%D8%A7%D8%A6%D8%B1%D9%8A+when:2d&hl=ar&gl=DZ&ceid=DZ:ar" },
+  { id: "gnews-mercato", kind: "media", lang: "ar", weight: 18, url: "https://news.google.com/rss/search?q=%D8%A7%D9%86%D8%AA%D9%82%D8%A7%D9%84%D8%A7%D8%AA+%D9%83%D8%B1%D8%A9+%D8%A7%D9%84%D9%82%D8%AF%D9%85+when:2d&hl=ar&gl=DZ&ceid=DZ:ar" },
+];
+
+// ─────────────────────────────────────────────────────────────
+// 2) الأولوية   (tier = وزن أساسي + كيشرح علاش)
+// ─────────────────────────────────────────────────────────────
+export const TIERS = [
+  { id: "institutions", weight: 100, label: "مؤسسات كرة القدم",
+    terms: ["fifa", "uefa", "caf", "ifab", "infantino", "فيفا", "يويفا", "الكاف", "كاف",
+            "الاتحاد الدولي", "الاتحاد الأوروبي", "الاتحاد الأفريقي", "الفيفا"] },
+
+  { id: "national-teams", weight: 85, label: "المنتخبات الكبرى",
+    terms: ["algeria", "الجزائر", "الخضر", "المحاربين", "argentina", "الأرجنتين", "brazil", "البرازيل",
+            "france", "فرنسا", "england", "إنجلترا", "spain", "إسبانيا", "germany", "ألمانيا",
+            "portugal", "البرتغال", "morocco", "المغرب", "egypt", "مصر", "tunisia", "تونس",
+            "italy", "إيطاليا", "netherlands", "هولندا", "belgium", "بلجيكا", "saudi", "السعودية",
+            "national team", "منتخب", "world cup", "كأس العالم", "afcon", "الكان", "أمم أفريقيا", "euro"] },
+
+  { id: "big-clubs", weight: 80, label: "الأندية الكبرى",
+    terms: ["real madrid", "ريال مدريد", "barcelona", "برشلونة", "manchester city", "مانشستر سيتي",
+            "liverpool", "ليفربول", "manchester united", "مانشستر يونايتد", "bayern", "بايرن",
+            "psg", "باريس سان جيرمان", "juventus", "يوفنتوس", "arsenal", "آرسنال", "chelsea", "تشيلسي",
+            "inter", "إنتر", "milan", "ميلان", "dortmund", "دورتموند", "atletico", "أتلتيكو",
+            "napoli", "نابولي", "benfica", "بنفيكا", "al hilal", "الهلال", "al nassr", "النصر",
+            "ahly", "الأهلي", "zamalek", "الزمالك", "tottenham", "توتنهام", "newcastle", "نيوكاسل"] },
+
+  { id: "algeria", weight: 78, label: "الجزائر",
+    terms: ["algeria", "الجزائر", "الخضر", "mahrez", "محrez", "محرز", "bennacer", "بن ناصر",
+            "gouiri", "غويري", "amoura", "عمورة", "slimani", "سليماني", "belaïli", "بلايلي",
+            "chaâbi", "usma", "mca", "crb", "mouloudia", "شباب قسنطينة", "وفاق سطيف", "سطيف",
+            "lpp", "الرابطة المحترفة", "الرابطة الجزائرية"] },
+
+  { id: "competitions", weight: 65, label: "المسابقات الكبرى",
+    terms: ["champions league", "دوري أبطال أوروبا", "europa league", "الدوري الأوروبي",
+            "club world cup", "كأس العالم للأندية", "premier league", "الدوري الإنجليزي",
+            "la liga", "الليغا", "serie a", "الكالتشيو", "bundesliga", "البوندسليغا",
+            "ligue 1", "الدوري الفرنسي", "caf champions", "دوري أبطال أفريقيا"] },
+
+  { id: "transfers", weight: 45, label: "انتقالات",
+    terms: ["transfer", "انتقال", "انتقالات", "mercato", "ميركاتو", "signing", "تعاقد", "بيع", "بيع-شراء"] },
+
+  { id: "general", weight: 20, label: "كرة القدم عامة",
+    terms: [] },
+];
+
+// ─────────────────────────────────────────────────────────────
+// 3) إعدادات
+// ─────────────────────────────────────────────────────────────
+export const CFG = {
+  maxAgeHours: 36,       // ما ناخدوش خبر أقدم من هكا
+  hardAgeHours: 72,      // فوق هكا مرفوض نهائيًا
+  recencyTau: 10,        // ثابتة الاضمحلال: كل 10 سوايع الوزن كينقص 63%
+  freshBoostHours: 3,    // أقل من 3 سوايع ⇒ boost
+  minScore: 25,          // تحت هادشي ما يستاهلش ريل
+  titleMinLen: 25,
+  maxPerEntity: 3,       // ما ناخدوش بزاف من نفس النادي فـنفس الدورة
+};
+
+// ─────────────────────────────────────────────────────────────
+// 4) أدوات
+// ─────────────────────────────────────────────────────────────
+const decode = (s) => String(s || "")
+  .replace(/<!\[CDATA\[|\]\]>/g, "")
+  .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"')
+  .replace(/&#39;|&apos;/g, "'").replace(/&nbsp;/g, " ")
+  .replace(/&amp;/g, "&")
+  .replace(/&#(\d+);/g, (_, d) => String.fromCharCode(Number(d)))
+  .replace(/<[^>]+>/g, " ")
+  .replace(/\s+/g, " ")
+  .trim();
+
+const norm = (s) => decode(s).toLowerCase()
+  .replace(/[\u064B-\u065F\u0670]/g, "")     // تشكيل
+  .replace(/[أإآ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه")
+  .replace(/[^\p{L}\p{N} ]/gu, " ")
+  .replace(/\s+/g, " ").trim();
+
+export function parseFeed(xml, source) {
+  const out = [];
+  const blocks = xml.match(/<(item|entry)\b[\s\S]*?<\/(item|entry)>/gi) || [];
+  for (const b of blocks) {
+    const pick = (tag) => {
+      const m = b.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`, "i"));
+      return m ? decode(m[1]) : "";
+    };
+    const link = (b.match(/<link[^>]*href="([^"]+)"[^>]*>/i) || [])[1] || pick("link");
+    const date = pick("pubDate") || pick("published") || pick("updated") || pick("dc:date");
+    const t = Date.parse(date);
+    const items = (b.match(/<source[^>]*>([\s\S]*?)<\/source>/gi) || []).map((x) => decode(x));
+    out.push({
+      title: pick("title"),
+      url: link || "",
+      publishedAt: Number.isFinite(t) ? t : 0,
+      rawDate: date,
+      summary: pick("description") || pick("summary") || pick("content"),
+      source: source.id,
+      sourceKind: source.kind,
+      sourceLang: source.lang,
+      sourceWeight: source.weight,
+      originName: items[0] || "",
+    });
+  }
+  return out;
+}
+
+/** أحد أعلى tier مطابق + كل المطابقات */
+export function classify(title) {
+  const t = " " + norm(title) + " ";
+  const hits = [];
+  for (const tier of TIERS) {
+    for (const term of tier.terms) {
+      const n = norm(term);
+      if (!n) continue;
+      if (t.includes(" " + n + " ") || t.includes(" " + n) || t.includes(n + " ")) {
+        hits.push({ tier: tier.id, weight: tier.weight, label: tier.label, term });
+      }
+    }
+  }
+  if (!hits.length) {
+    const g = TIERS.find((x) => x.id === "general");
+    hits.push({ tier: g.id, weight: g.weight, label: g.label, term: "" });
+  }
+  hits.sort((a, b) => b.weight - a.weight);
+  const seen = new Set();
+  const uniq = hits.filter((h) => (seen.has(h.tier) ? false : (seen.add(h.tier), true)));
+  return { top: uniq[0], all: uniq };
+}
+
+/** نقطة الخبر: أولوية + حداثة + مصدر − عقوبات */
+export function scoreStory(story, now = Date.now(), seenTitles = []) {
+  const c = classify(story.title);
+  const ageH = story.publishedAt ? Math.max(0, (now - story.publishedAt) / 3600e3) : CFG.hardAgeHours;
+  if (ageH > CFG.hardAgeHours) return null;
+  if (norm(story.title).length < CFG.titleMinLen) return null;
+
+  const recency = Math.exp(-ageH / CFG.recencyTau);           // 0..1
+  const priority = c.top.weight;
+  const freshBonus = ageH <= CFG.freshBoostHours ? 12 : 0;
+  // مصادر رسمية + وزن المصدر
+  const sourceBonus = (story.sourceKind === "official" ? 14 : 0) + (story.sourceWeight || 0) * 0.35;
+
+  /* ⚖️ التوازن: الأولوية (نادي/منتخب/مؤسسة) أقوى من الحداثة —
+     بصح الحداثة باقية كتفرّق بين خبارين من نفس المستوى.
+     priority 100 → 90 نقطة · recency (0..1) → 35 نقطة */
+  let score = priority * 0.9 + recency * 35 + sourceBonus + freshBonus;
+
+  // عقوبات
+  const penalties = [];
+  if (ageH > CFG.maxAgeHours) { score -= 20; penalties.push(`قديم ${ageH.toFixed(0)}s`); }
+  if (/opinion|رأي|تحليل|تقرير مطول|quiz|poll|تصويت/i.test(story.title)) { score -= 15; penalties.push("رأي/تصويت"); }
+  // عنوان مكرر قريب من خبر سبق
+  const nt = norm(story.title);
+  for (const prev of seenTitles) {
+    if (similar(nt, norm(prev)) > 0.62) { score -= 45; penalties.push("قريب من خبر سابق"); break; }
+  }
+  return {
+    ...story,
+    ageHours: +ageH.toFixed(2),
+    tier: c.top.tier, tierLabel: c.top.label, priority,
+    matches: c.all.map((x) => x.term).filter(Boolean),
+    recency: +recency.toFixed(3),
+    score: +score.toFixed(2),
+    penalties,
+  };
+}
+
+function similar(a, b) {
+  const A = new Set(a.split(" ").filter((w) => w.length > 2));
+  const B = new Set(b.split(" ").filter((w) => w.length > 2));
+  if (!A.size || !B.size) return 0;
+  let inter = 0;
+  for (const w of A) if (B.has(w)) inter++;
+  return inter / Math.min(A.size, B.size);
+}
+
+/** كيختار خبر واحد من لائحة */
+export function pickBest(stories, { now = Date.now(), seenTitles = [] } = {}) {
+  const scored = stories
+    .map((s) => scoreStory(s, now, seenTitles))
+    .filter(Boolean)
+    .filter((s) => s.score >= CFG.minScore)
+    .sort((a, b) => b.score - a.score);
+  return { picked: scored[0] || null, ranked: scored.slice(0, 12) };
+}
+
+// ─────────────────────────────────────────────────────────────
+// 5) الجلب
+// ─────────────────────────────────────────────────────────────
+export async function fetchAll({ sources = SOURCES, timeoutMs = 12000 } = {}) {
+  const results = await Promise.allSettled(sources.map(async (src) => {
+    const r = await fetch(src.url, {
+      headers: {
+        "User-Agent": "KorovaReelsBot/1.0 (+https://korovasa.blogspot.com)",
+        Accept: "application/rss+xml, application/atom+xml, application/xml, text/xml, */*",
+      },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!r.ok) throw new Error(`${src.id}: HTTP ${r.status}`);
+    return parseFeed(await r.text(), src);
+  }));
+  const all = [];
+  const errors = [];
+  results.forEach((r, i) => {
+    if (r.status === "fulfilled") all.push(...r.value);
+    else errors.push(String(r.reason && r.reason.message || r.reason).slice(0, 120));
+  });
+  return { stories: all, errors, sourcesTried: sources.length };
+}
+
+/** يحيد التكرار (نفس الخبر من 3 مصادر) */
+export function dedupe(stories) {
+  const kept = [];
+  for (const s of stories.sort((a, b) => b.sourceWeight - a.sourceWeight)) {
+    if (kept.some((k) => similar(norm(k.title), norm(s.title)) > 0.6)) continue;
+    kept.push(s);
+  }
+  return kept;
+}
+
+/**
+ * الدالة الرئيسية اللي كتنادى من run-news-reel.mjs
+ * @returns {Promise<null|object>}
+ */
+export async function pickTopStory({ seenIds = [], seenTitles = [], now = Date.now(), sources = SOURCES } = {}) {
+  const { stories, errors } = await fetchAll({ sources });
+  let fresh = dedupe(stories).filter((s) => !seenIds.includes(s.url));
+  const { picked, ranked } = pickBest(fresh, { now, seenTitles });
+  if (!picked) return null;
+  return { ...picked, alternates: ranked.slice(1, 6).map((r) => ({ title: r.title, score: r.score, tier: r.tier })), feedErrors: errors };
+}
+
+// ─────────────────────────────────────────────────────────────
+// 6) CLI + self-test
+// ─────────────────────────────────────────────────────────────
+const isMain = process.argv[1] && process.argv[1].endsWith("news-priority.mjs");
+if (isMain) {
+  const args = process.argv.slice(2);
+  const get = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
+
+  if (args.includes("--self-test")) selfTest();
+  else {
+    const now = Date.now();
+    const seenIds = get("--seen-ids", "") ? get("--seen-ids").split(",").filter(Boolean) : [];
+    console.log("🔎 كنقراو المصادر…");
+    const t0 = Date.now();
+    const { stories, errors } = await fetchAll();
+    console.log(`   ${stories.length} خبر من ${SOURCES.length} مصدر فـ${Date.now() - t0}ms`);
+    if (errors.length) console.log("   ⚠️ مصادر طاحت:", errors.join(" | "));
+
+    const uniq = dedupe(stories).filter((s) => !seenIds.includes(s.url));
+    const { picked, ranked } = pickBest(uniq, { now });
+
+    if (!picked) {
+      console.log("⛔ ما لقيناش خبر يستاهل ريل (كلهم قديمين ولا ضعيفين).");
+      process.exit(2);
+    }
+    console.log("\n✅ الخبر المختار:");
+    console.log("   " + picked.title);
+    console.log(`   النادي/الجهة: ${picked.tierLabel}  ·  المطابقات: ${picked.matches.join(", ") || "—"}`);
+    console.log(`   العمر: ${picked.ageHours}s  ·  الحداثة: ${picked.recency}  ·  النقطة: ${picked.score}`);
+    console.log(`   المصدر: ${picked.source}  ·  ${picked.url}`);
+    console.log("\n📊 أعلى 8:");
+    ranked.slice(0, 8).forEach((r, i) =>
+      console.log(`   ${i + 1}. [${String(r.score).padStart(6)}] ${r.tierLabel} — ${r.title.slice(0, 80)}`));
+
+    const out = get("--json");
+    if (out) {
+      const { writeFileSync } = await import("node:fs");
+      writeFileSync(out, JSON.stringify({ picked, ranked }, null, 2));
+      console.log("\n💾 تحفظ فـ" + out);
+    }
+  }
+}
+
+function selfTest() {
+  const now = Date.parse("2026-11-19T20:00:00Z");
+  const h = (n) => new Date(now - n * 3600e3).toISOString();
+  const S = (title, hours, source = "bbc", kind = "media", w = 22) =>
+    ({ title, url: "u:" + title, publishedAt: Date.parse(h(hours)), source, sourceKind: kind, sourceLang: "en", sourceWeight: w, summary: "" });
+
+  const cases = [
+    S("Real Madrid agree deal for a new midfielder", 2),                 // نادي كبير + حديث
+    S("FIFA announces new rules for the Club World Cup", 6, "fifa", "official", 30), // مؤسسة
+    S("Algeria national team name new squad for AFCON", 20, "gnews-dz", "media", 24), // منتخب
+    S("Local league round-up: results from the weekend", 1),             // عام + حديث
+    S("Old transfer rumour from last month", 300),                       // قديم ⇒ مرفوض
+    S("Real Madrid agree deal for a new midfielder", 1.5),               // نفس الخبر من مصدر ثاني ⇒ dedupe
+  ];
+  const uniq = dedupe(cases);
+  console.log("بعد الديدوب:", uniq.length, "(لازم 5)");
+
+  const { picked, ranked } = pickBest(uniq, { now });
+  console.log("\nالترتيب:");
+  ranked.forEach((r) => console.log(`  [${String(r.score).padStart(6)}] ${r.tier.padEnd(14)} ${r.title.slice(0, 58)}`));
+
+  const checks = [
+    ["الخبر القديم تنحى", !ranked.some((r) => /Old transfer rumour/.test(r.title))],
+    ["الديدوب خدم", uniq.length === 5],
+    ["مؤسسة (FIFA) فوق نادي عادي", ranked.findIndex((r) => /FIFA/.test(r.title)) < ranked.findIndex((r) => /Local league/.test(r.title))],
+    ["المنتخب/الجزائر فـالطوب 3", ranked.slice(0, 3).some((r) => /Algeria/.test(r.title))],
+    ["فيه خبر مختار", !!picked],
+  ];
+  let ok = true;
+  console.log("");
+  for (const [name, pass] of checks) {
+    console.log(`${pass ? "✅" : "❌"} ${name}`);
+    if (!pass) ok = false;
+  }
+  console.log(ok ? "\n✅ الاختبار كامل نجح" : "\n❌ كاين فشل");
+  process.exit(ok ? 0 : 1);
+}
