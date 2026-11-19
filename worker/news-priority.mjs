@@ -22,7 +22,8 @@ export const SOURCES = [
   // ── رسمي (أعلى ثقة) ────────────────────────────────────────
   { id: "uefa",     kind: "official", lang: "en", weight: 30, url: "https://www.uefa.com/rssfeed/news/uefa.com/latest/news.rss" },
   { id: "fifa",     kind: "official", lang: "en", weight: 30, url: "https://www.fifa.com/rss/index.xml" },
-  { id: "caf",      kind: "official", lang: "en", weight: 28, url: "https://www.cafonline.com/rss/news" },
+  // cafonline.com/rss/news ⇒ 404 (تأكدنا) — كنعوّضو بـGoogle News المضبوط
+  { id: "caf",      kind: "official", lang: "en", weight: 28, url: "https://news.google.com/rss/search?q=CAF+OR+%22Africa+Cup%22+OR+%22Champions+League%22+Africa+when:2d&hl=en-US&gl=US&ceid=US:en" },
   { id: "faf",      kind: "official", lang: "ar", weight: 26, url: "https://news.google.com/rss/search?q=%D8%A7%D9%84%D8%A7%D8%AA%D8%AD%D8%A7%D8%AF+%D8%A7%D9%84%D8%AC%D8%B2%D8%A7%D8%A6%D8%B1%D9%8A+%D9%84%D9%83%D8%B1%D8%A9+%D8%A7%D9%84%D9%82%D8%AF%D9%85&hl=ar&gl=DZ&ceid=DZ:ar" },
 
   // ── وكالات/صحافة كبيرة ─────────────────────────────────────
@@ -96,6 +97,19 @@ export const CFG = {
 // ─────────────────────────────────────────────────────────────
 // 4) أدوات
 // ─────────────────────────────────────────────────────────────
+/* 🧼 v1.1 — تنظيف النص قبل أي استعمال (خصوصًا Pango/ImageMagick):
+   • كينحّي علامات RTL/LTR الخفية (U+202A–U+202E, U+200E/F)
+   • كيحوّل NBSP/ZWSP/NBSP عربية لمسافة عادية
+   • كينحّي entities خام باقية (&nbsp; &#x202B; ...) */
+export function cleanText(value) {
+  return String(value || "")
+    .replace(/&#x?[0-9A-Fa-f]+;|&nbsp;|&amp;|&lt;|&gt;|&quot;|&apos;/g, " ")
+    .replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, "")
+    .replace(/[\u00A0\u2007\u202F]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 const decode = (s) => String(s || "")
   .replace(/<!\[CDATA\[|\]\]>/g, "")
   .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"')
@@ -144,9 +158,9 @@ export function parseFeed(xml, source) {
     const date = pick("pubDate") || pick("published") || pick("updated") || pick("dc:date");
     const t = Date.parse(date);
     const items = (b.match(/<source[^>]*>([\s\S]*?)<\/source>/gi) || []).map((x) => decode(x));
-    const summaryText = pick("description") || pick("summary") || pick("content");
+    const summaryText = cleanText(pick("description") || pick("summary") || pick("content"));
     out.push({
-      title: pick("title"),
+      title: cleanText(pick("title")),
       images: extractImages(b, b),
       url: link || "",
       publishedAt: Number.isFinite(t) ? t : 0,
@@ -234,6 +248,12 @@ function similar(a, b) {
 
 /** كيختار خبر واحد من لائحة */
 export function pickBest(stories, { now = Date.now(), seenTitles = [] } = {}) {
+  stories = stories.map((s) => ({
+    ...s,
+    title: cleanText(s.title),
+    summary: cleanText(s.summary),
+    images: (s.images || []).filter(Boolean),
+  }));
   const scored = stories
     .map((s) => scoreStory(s, now, seenTitles))
     .filter(Boolean)
@@ -313,12 +333,22 @@ export function dedupe(stories) {
  */
 export async function pickTopStory({ seenIds = [], seenTitles = [], now = Date.now(), sources = SOURCES, requireImage = true } = {}) {
   const { stories, errors } = await fetchAll({ sources });
-  const fresh = dedupe(stories).filter((s) => !seenIds.includes(s.url));
+  const deduped = dedupe(stories);
+  const fresh = deduped.filter((s) => !seenIds.includes(s.url));
   const { picked, ranked } = pickBest(fresh, { now, seenTitles });
-  if (!picked) return null;
+  const debug = {
+    fetched: stories.length, deduped: deduped.length,
+    fresh: fresh.length, passed_score: ranked.length,
+    with_feed_image: ranked.filter((r) => (r.images || []).length > 0).length,
+    top5: ranked.slice(0, 5).map((r) => `${r.score} · ${r.tier} · ${r.title.slice(0, 60)}`),
+  };
+  if (!picked) return { noPick: true, debug, feedErrors: errors };
 
-  /* 🖼️ أول خبر من الترتيب عندو صورة — ريل بلا صورة ما كيتصنعش */
-  const candidates = ranked.slice(0, 6);
+  /* 🖼️ أول خبر من الترتيب عندو صورة — ريل بلا صورة ما كيتصنعش.
+     كنفضّلو الخبار اللي عندهم صورة من الفيد نفسه (BBC/Sky/Guardian/ESPN)
+     على روابط Google News اللي ما عندهاش og:image. */
+  const withFeedImage = ranked.filter((r) => (r.images || []).length > 0);
+  const candidates = [...withFeedImage, ...ranked.filter((r) => (r.images || []).length === 0)].slice(0, 8);
   for (const cand of candidates) {
     const withImg = await ensureImages(cand);
     if (!requireImage || withImg.images.length) {
@@ -326,11 +356,11 @@ export async function pickTopStory({ seenIds = [], seenTitles = [], now = Date.n
         ...withImg,
         alternates: ranked.filter((r) => r.url !== cand.url).slice(0, 5)
           .map((r) => ({ title: r.title, score: r.score, tier: r.tier })),
-        feedErrors: errors,
+        debug, feedErrors: errors,
       };
     }
   }
-  return { ...picked, images: [], noImage: true, alternates: [], feedErrors: errors };
+  return { ...picked, images: [], noImage: true, alternates: [], debug, feedErrors: errors };
 }
 
 // ─────────────────────────────────────────────────────────────
