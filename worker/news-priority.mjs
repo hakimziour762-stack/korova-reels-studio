@@ -90,6 +90,14 @@ export const CFG = {
   recencyTau: 10,        // ثابتة الاضمحلال: كل 10 سوايع الوزن كينقص 63%
   freshBoostHours: 3,    // أقل من 3 سوايع ⇒ boost
   minScore: 25,          // تحت هادشي ما يستاهلش ريل
+  /* 🆕 v1.2 — العربية أولًا: خبر بالإنجليزية ما عندو حتى معنى للمتابع الجزائري */
+  // 🔴 v1.3: "ar-only" — خبر بالإنجليزية ما عندو حتى معنى (شكوى المستخدم).
+  // بدّلها بـ NEWS_LANG=ar-first ولا any إلا بغيت.
+  languageMode: process.env.NEWS_LANG || "ar-only",
+  // بالعربية كاين CAF/FIFA عبر فيدات Google News، بصح إلا حبست الطبقات العليا:
+  languageFallback: true,   // ما لقيناش عربي إطلاقًا ⇒ كنقبلو أي لغة (باش ما نحبسوش
+  allowNoImage: false,        // 🆕 خبر بلا صورة ما يمشيش للريل
+  tierFirst: true,            // 🆕 الطبقة أهم من النقطة
   titleMinLen: 25,
   maxPerEntity: 3,       // ما ناخدوش بزاف من نفس النادي فـنفس الدورة
 };
@@ -202,7 +210,9 @@ export function classify(title) {
 /** نقطة الخبر: أولوية + حداثة + مصدر − عقوبات */
 export function scoreStory(story, now = Date.now(), seenTitles = []) {
   const c = classify(story.title);
-  const ageH = story.publishedAt ? Math.max(0, (now - story.publishedAt) / 3600e3) : CFG.hardAgeHours;
+  // 🛡️ نقبلو رقم ولا ISO string (كان NaN ⇒ الخبر كيتنحى بلا ما تفهم علاش)
+  const ts = typeof story.publishedAt === "number" ? story.publishedAt : Date.parse(story.publishedAt || "");
+  const ageH = Number.isFinite(ts) && ts > 0 ? Math.max(0, (now - ts) / 3600e3) : CFG.hardAgeHours;
   if (ageH > CFG.hardAgeHours) return null;
   if (norm(story.title).length < CFG.titleMinLen) return null;
 
@@ -247,24 +257,63 @@ function similar(a, b) {
 }
 
 /** كيختار خبر واحد من لائحة */
-export function pickBest(stories, { now = Date.now(), seenTitles = [] } = {}) {
+export function pickBest(stories, opts = {}) {
+  const { now = Date.now(), seenTitles = [] } = opts;
   stories = stories.map((s) => ({
     ...s,
     title: cleanText(s.title),
     summary: cleanText(s.summary),
     images: (s.images || []).filter(Boolean),
   }));
+  /* 🌍 v1.2 — فلتر اللغة */
+  const mode = (opts.languageMode || CFG.languageMode || "ar-first").toLowerCase();
+  const isArabic = (s) => /[\u0600-\u06FF]/.test(s.title || "") || s.sourceLang === "ar";
+  const before = stories.length;
+  if (mode === "ar-only") {
+    const ar = stories.filter(isArabic);
+    if (ar.length >= 3) stories = ar;
+    else if (CFG.languageFallback) console.log(`⚠️ غير ${ar.length} خبر عربي — كنقبلو كل اللغات هاد المرة`);
+    else stories = ar;
+  }
+  else if (mode === "ar-first") {
+    const ar = stories.filter(isArabic);
+    if (ar.length >= 8) stories = ar;   // يكفينا عربي ⇒ ما نخالطوش بالإنجليزية
+  }
+  const langFiltered = before - stories.length;
+
   const scored = stories
     .map((s) => scoreStory(s, now, seenTitles))
     .filter(Boolean)
     .filter((s) => s.score >= CFG.minScore)
-    .sort((a, b) => b.score - a.score);
-  return { picked: scored[0] || null, ranked: scored.slice(0, 12) };
+    .sort(CFG.tierFirst ? (a, b) => (b.priority - a.priority) || (b.score - a.score)
+                        : (a, b) => b.score - a.score);
+  return { picked: scored[0] || null, ranked: scored.slice(0, 12), langFiltered };
 }
 
 // ─────────────────────────────────────────────────────────────
 // 4.b) صورة مضمونة — og:image إلا الفيد ما عطاناش
 // ─────────────────────────────────────────────────────────────
+/* 🔗 Google News كيعطي رابط إعادة توجيه (news.google.com/rss/articles/…).
+   الصفحة الحقيقية هي اللي فيها og:image — إذن كنحلّو الرابط الأول. */
+export async function resolvePublisherUrl(url, timeoutMs = 8000) {
+  try {
+    const r = await fetch(url, {
+      headers: { "User-Agent": "KorovaReelsBot/1.0", Accept: "text/html,*/*" },
+      signal: AbortSignal.timeout(timeoutMs), redirect: "follow",
+    });
+    const finalUrl = r.url || url;
+    const html = await r.text();
+    // إلا كان الرابط النهائي ماشي Google ⇒ هذا هو
+    if (!/news\.google\.com/i.test(finalUrl)) return finalUrl;
+    // وإلا كنقلّبو على أول رابط خارجي فـالصفحة
+    const m = html.match(/<a[^>]+href=["'](https?:\/\/[^"']+)["']/i);
+    if (m && !/news\.google\.com|google\.com\/url/i.test(m[1])) return m[1];
+    const c = html.match(/data-n-au=["'](https?:\/\/[^"']+)["']/i) || html.match(/"url":\s*"(https?:\/\/[^"]+)"/i);
+    if (c && !/google\.com/i.test(c[1])) return c[1];
+    return "";
+  } catch { return ""; }
+}
+
 async function ogImage(url, timeoutMs = 9000) {
   try {
     const r = await fetch(url, {
@@ -284,13 +333,24 @@ async function ogImage(url, timeoutMs = 9000) {
 }
 
 /** ⚠️ render_news_reel.py كيطيح بلا صورة — إذن لازم صورة واحدة على الأقل */
-export async function ensureImages(story, { max = 3 } = {}) {
+export async function ensureImages(story, { max = 3, resolvePublisher = true } = {}) {
   const imgs = Array.isArray(story.images) ? [...story.images] : [];
+  let resolved = story.resolvedUrl || "";
+
   if (!imgs.length && story.url) {
+    // (أ) og:image مباشرة من الرابط
     const og = await ogImage(story.url);
     if (og) imgs.push(og);
   }
-  return { ...story, images: [...new Set(imgs)].slice(0, max) };
+  if (!imgs.length && story.url && resolvePublisher) {
+    // (ب) نحلّو رابط Google News ⇒ صفحة الناشر ⇒ og:image
+    resolved = await resolvePublisherUrl(story.url);
+    if (resolved) {
+      const og = await ogImage(resolved);
+      if (og) imgs.push(og);
+    }
+  }
+  return { ...story, resolvedUrl: resolved || story.url, images: [...new Set(imgs)].slice(0, max) };
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -335,32 +395,41 @@ export async function pickTopStory({ seenIds = [], seenTitles = [], now = Date.n
   const { stories, errors } = await fetchAll({ sources });
   const deduped = dedupe(stories);
   const fresh = deduped.filter((s) => !seenIds.includes(s.url));
-  const { picked, ranked } = pickBest(fresh, { now, seenTitles });
+  const { picked, ranked, langFiltered } = pickBest(fresh, { now, seenTitles });
   const debug = {
-    fetched: stories.length, deduped: deduped.length,
-    fresh: fresh.length, passed_score: ranked.length,
+    fetched: stories.length,
+    arabic_only: langFiltered > 0,
+    lang_filtered: langFiltered,
+    deduped: deduped.length, fresh: fresh.length,
+    passed_score: ranked.length,
     with_feed_image: ranked.filter((r) => (r.images || []).length > 0).length,
-    top5: ranked.slice(0, 5).map((r) => `${r.score} · ${r.tier} · ${r.title.slice(0, 60)}`),
+    top8: ranked.slice(0, 8).map((r) => `${r.tier} · ${r.images?.length ? "🖼️" : "🚫"} · ${r.score} · ${r.title.slice(0, 55)}`),
   };
   if (!picked) return { noPick: true, debug, feedErrors: errors };
 
-  /* 🖼️ أول خبر من الترتيب عندو صورة — ريل بلا صورة ما كيتصنعش.
-     كنفضّلو الخبار اللي عندهم صورة من الفيد نفسه (BBC/Sky/Guardian/ESPN)
-     على روابط Google News اللي ما عندهاش og:image. */
-  const withFeedImage = ranked.filter((r) => (r.images || []).length > 0);
-  const candidates = [...withFeedImage, ...ranked.filter((r) => (r.images || []).length === 0)].slice(0, 8);
+  /* 🖼️ v1.3 — الصورة إجبارية: نجرّبو المرشحين بالترتيب (طبقة ثم نقطة)
+     وناخدو أول واحد عندو صورة حقيقية. بلا صورة ⇒ ما ننشروش. */
+  const noImage = (r) => (r.images || []).length === 0;
+  const candidates = [
+    ...ranked.filter((r) => !noImage(r)),   // عندهم صورة من الفيد
+    ...ranked.filter(noImage),              // نجربو ليهم og:image
+  ].slice(0, 10);
+
+  const tried = [];
   for (const cand of candidates) {
     const withImg = await ensureImages(cand);
+    tried.push({ title: cand.title.slice(0, 50), tier: cand.tier, got: withImg.images.length, via: withImg.resolvedUrl && withImg.resolvedUrl !== cand.url ? "publisher" : "feed/direct" });
     if (!requireImage || withImg.images.length) {
       return {
         ...withImg,
         alternates: ranked.filter((r) => r.url !== cand.url).slice(0, 5)
           .map((r) => ({ title: r.title, score: r.score, tier: r.tier })),
-        debug, feedErrors: errors,
+        debug: { ...debug, tried }, feedErrors: errors,
       };
     }
   }
-  return { ...picked, images: [], noImage: true, alternates: [], debug, feedErrors: errors };
+  /* ما لقيناش حتى خبر بصورة */
+  return { noPick: true, reason: "no_story_with_image", tried, debug, feedErrors: errors };
 }
 
 // ─────────────────────────────────────────────────────────────
