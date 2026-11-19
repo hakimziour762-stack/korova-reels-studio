@@ -8,6 +8,7 @@ import { fetchLatestNews } from "./news-source.mjs";
 import { newsCaption, publishFacebookReel, publishInstagramReel } from "./news-publish.mjs";
 import { uploadNewsReel } from "./news-storage.mjs";
 import { publishViaCloudflare } from "./news-bridge.mjs";
+import { pickTopStory } from "./news-priority.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const RENDER = path.join(ROOT, "scripts", "render_news_reel.py");
