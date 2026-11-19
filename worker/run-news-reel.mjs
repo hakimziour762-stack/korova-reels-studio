@@ -111,11 +111,32 @@ async function main() {
   const publish = process.env.AUTO_PUBLISH === "1";
   const force = process.env.FORCE_NEWS_REEL === "1";
   const seen = await loadSeen();
-  const news = await fetchLatestNews(8);
-  const item = force
-    ? news[0]
-    : news.find((row) => row.id && !seen.has(String(row.id)));
-  if (!item) {
+const seenIds = force ? [] : [...seen];
+const pick = await pickTopStory({ seenIds });
+
+if (!pick) {
+  console.log(JSON.stringify({ skipped: true, reason: "ما لقيناش خبر جديد", seen: seen.size }, null, 2));
+  if (force || process.env.GITHUB_EVENT_NAME === "workflow_dispatch") {
+    throw new Error("ما كاش خبر جديد. زيد مقال، ولا بدّل المصادر.");
+  }
+  return;
+}
+
+const item = {
+  id: pick.url || pick.title,        // ⚠️ الديدوب = الرابط، ماشي post-…
+  title: pick.title,
+  body: (pick.summary || "").slice(0, 900),
+  images: pick.images || [],
+  source: pick.source,
+  tier: pick.tier,
+  score: pick.score,
+};
+
+console.log(JSON.stringify({
+  picked: item.title, tier: pick.tierLabel, score: pick.score,
+  age_hours: pick.ageHours, images: item.images.length,
+  alternates: pick.alternates,
+}, null, 2)); {
     console.log(JSON.stringify({ skipped: true, reason: "no unseen news", seen: seen.size, force }, null, 2));
     if (force || process.env.GITHUB_EVENT_NAME === "workflow_dispatch") {
       throw new Error("ما كاش خبر جديد للنشر. زيد مقال أخبار فالموقع، ولا Run مع force.");
