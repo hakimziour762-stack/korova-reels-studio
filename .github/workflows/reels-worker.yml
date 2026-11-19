@@ -1,19 +1,34 @@
-# KOROVA-BRIDGE-CHECK-V2 — includes dry-run bridge_check
+# KOROVA-BRIDGE-V4 — كل النشر كيدار فـCloudflare Worker (التوكنات تما، تتجدّد وحدها)
+# GitHub ما عندو حتى توكن Meta. غير كيصنع الفيديو وكيبعثو للجسر.
 name: Korova reels worker
 
 on:
   workflow_dispatch:
     inputs:
       bridge_check:
-        description: "Check GitHub to Cloudflare bridge without publishing"
+        description: "فحص الجسر بلا نشر (dry_run)"
         required: false
         default: false
         type: boolean
+      video_url:
+        description: "(اختياري) رابط MP4 عمومي — إلا حطيتو، يتنشر ديركت عبر الجسر بلا دورة الـworker"
+        required: false
+        default: ""
+        type: string
+      title:
+        description: "عنوان الريل (إجباري مع video_url)"
+        required: false
+        default: ""
+        type: string
+      kind:
+        description: "نوع الريل"
+        required: false
+        default: "news"
+        type: choice
+        options: [news, goal, save, skills, fans, funny, assist, other]
   schedule:
-    # Provider sync / queue maintenance every two hours at odd hours.
     - cron: "13 1,3,5,7,9,11,13,15,17,19,21,23 * * *"
       timezone: "Africa/Algiers"
-    # Publishing windows: 12:00 and 20:00 local time, with retry opportunities.
     - cron: "7,27,47 12,20 * * *"
       timezone: "Africa/Algiers"
 
@@ -25,37 +40,111 @@ permissions:
   contents: read
 
 jobs:
+  # ══════════════════════════════════════════════════════════
+  # 1) فحص الجسر — ما ينشرش. يخدم مع كل كرون ومع كل run يدوي.
+  # ══════════════════════════════════════════════════════════
   bridge_check:
-    if: ${{ inputs.bridge_check }}
+    if: ${{ github.event_name == 'schedule' || inputs.bridge_check || inputs.video_url == '' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 3
     env:
       REELS_WORKER_URL: ${{ vars.REELS_WORKER_URL }}
       REELS_WORKER_KEY: ${{ secrets.REELS_WORKER_KEY }}
     steps:
-      - name: Check GitHub to Cloudflare without publishing
+      - name: Check GitHub → Cloudflare bridge (dry_run)
         run: |
           node --input-type=module <<'NODE'
           const base = String(process.env.REELS_WORKER_URL || "").trim();
-          const key = String(process.env.REELS_WORKER_KEY || "").trim();
-          if (!base || !key) throw new Error("Missing REELS_WORKER_URL or REELS_WORKER_KEY");
+          const key  = String(process.env.REELS_WORKER_KEY || "").trim();
+          if (!base || !key) throw new Error("ناقص REELS_WORKER_URL (Variable) ولا REELS_WORKER_KEY (Secret)");
           const target = new URL(base);
-          if (target.protocol !== "https:" || target.username || target.password) throw new Error("REELS_WORKER_URL must be credential-free HTTPS");
+          if (target.protocol !== "https:" || target.username || target.password)
+            throw new Error("REELS_WORKER_URL لازم HTTPS بلا credentials");
           target.searchParams.set("type", "reel_bridge_publish");
-          const response = await fetch(target, {
+
+          const r = await fetch(target, {
             method: "POST",
             headers: { "Content-Type": "application/json", Accept: "application/json", "X-Korova-Admin-Key": key },
             body: JSON.stringify({ dry_run: true }),
             signal: AbortSignal.timeout(20000)
           });
-          const body = await response.json();
-          console.log(JSON.stringify({ http_status: response.status, ...body }, null, 2));
-          if (!response.ok || body.success !== true || body.dry_run !== true) process.exit(1);
+          const body = await r.json().catch(() => ({}));
+          console.log(JSON.stringify({ http_status: r.status, ...body }, null, 2));
+
+          if (r.status === 403)
+            throw new Error("المفتاح مرفوض: REELS_WORKER_KEY (GitHub) ≠ مفتاح الإدارة فـ Cloudflare. جيبو من ?type=reel_setup&k=… وحطّو فـ Secrets.");
+          if (!r.ok || body.success !== true || body.dry_run !== true) {
+            const missing = Object.entries(body.checks || {}).filter(([, v]) => v !== true).map(([k]) => k);
+            throw new Error("الجسر ماشي مُعدّ كامل. ناقص: " + (missing.join(", ") || "سبب مجهول"));
+          }
+          console.log("✅ الجسر واجد — النشر كيدار فـCloudflare بالتوكنات تاعها.");
           NODE
 
+  # ══════════════════════════════════════════════════════════
+  # 2) نشر ديركت عبر الجسر (workflow_dispatch + video_url فقط)
+  #    مفيد باش تنشر أي MP4 عمومي بلا GitHub tokens وبلا دورة worker.
+  # ══════════════════════════════════════════════════════════
+  bridge_publish:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.video_url != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      REELS_WORKER_URL: ${{ vars.REELS_WORKER_URL }}
+      REELS_WORKER_KEY: ${{ secrets.REELS_WORKER_KEY }}
+      VIDEO_URL: ${{ inputs.video_url }}
+      TITLE: ${{ inputs.title }}
+      KIND: ${{ inputs.kind }}
+      RUN_ID: ${{ github.run_id }}
+      ATTEMPT: ${{ github.run_attempt }}
+    steps:
+      - name: Publish through the Cloudflare bridge
+        run: |
+          node --input-type=module <<'NODE'
+          const base  = String(process.env.REELS_WORKER_URL || "").trim();
+          const key   = String(process.env.REELS_WORKER_KEY || "").trim();
+          const video = String(process.env.VIDEO_URL || "").trim();
+          const title = String(process.env.TITLE || "").trim();
+          const kind  = String(process.env.KIND || "news").trim();
+          if (!base || !key) throw new Error("ناقص REELS_WORKER_URL / REELS_WORKER_KEY");
+          if (!/^https:\/\//i.test(video)) throw new Error("video_url لازم https:// عمومي");
+          if (!title) throw new Error("title إجباري مع video_url");
+
+          const target = new URL(base);
+          target.searchParams.set("type", "reel_bridge_publish");
+
+          const payload = {
+            video_url: video,
+            title,
+            kind,
+            rights_confirmed: true,
+            rights_note: "محتوى من قناة KOROVA (GitHub Actions) — حقوق محفوظة لصاحب الصفحة",
+            // external_id فريد لكل run ⇒ ما كاينش dedupe خاطئ بين التشغيلات
+            external_id: `gh-${process.env.RUN_ID}-${process.env.ATTEMPT}-${kind}`
+          };
+
+          console.log("POST لو:", target.origin, "| video:", video.slice(0, 90));
+          const r = await fetch(target, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json", "X-Korova-Admin-Key": key },
+            body: JSON.stringify(payload),
+            signal: AbortSignal.timeout(240000)   // النشر كياخد وقت (FB processing + IG polling)
+          });
+          const body = await r.json().catch(() => ({}));
+          console.log(JSON.stringify({ http_status: r.status, ...body }, null, 2));
+
+          if (r.status === 403) throw new Error("المفتاح مرفوض — REELS_WORKER_KEY ≠ مفتاح الإدارة");
+          if (body.success !== true) {
+            const fb = body.facebook || {}, ig = body.instagram || {};
+            throw new Error("النشر ما تأكدش. FB: " + (fb.error || "—") + " | IG: " + (ig.error || "—"));
+          }
+          console.log("✅ تنشر — " + (body.facebook?.permalink || body.instagram?.permalink || "راجع الرد"));
+          NODE
+
+  # ══════════════════════════════════════════════════════════
+  # 3) دورة الـworker (تصنيع الفيديو). النشر كيدار عبر الجسر.
+  # ══════════════════════════════════════════════════════════
   worker:
-    # Keep scheduled runs disabled until all secrets and variables are configured.
-    if: ${{ vars.KOROVA_WORKER_ENABLED == '1' && !inputs.bridge_check }}
+    if: ${{ vars.KOROVA_WORKER_ENABLED == '1' && !inputs.bridge_check && inputs.video_url == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -88,14 +177,15 @@ jobs:
       SCOREBAT_API_KEY: ${{ secrets.SCOREBAT_API_KEY }}
       SCOREBAT_FEED_URL: ${{ vars.SCOREBAT_FEED_URL }}
       META_GRAPH_VERSION: ${{ vars.META_GRAPH_VERSION }}
-      FB_PAGE_ID: ${{ vars.FB_PAGE_ID }}
-      FB_PAGE_ACCESS_TOKEN: ${{ secrets.FB_PAGE_ACCESS_TOKEN }}
-      FB_ACCESS_TOKEN: ${{ secrets.FB_ACCESS_TOKEN }}
-      IG_USER_ID: ${{ vars.IG_USER_ID }}
-      IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
-      IG_BUSINESS_ACCESS_TOKEN: ${{ secrets.IG_BUSINESS_ACCESS_TOKEN }}
-      IG_GRAPH_HOST: ${{ vars.IG_GRAPH_HOST }}
-      # Optional bridge: GitHub montages; the Cloudflare Worker publishes with its own KV tokens.
+      # 🔑 هادو ماشي ضروريين — النشر كيدار فـCloudflare. خلّيهم فاضيين باش ما يبقاش لبس.
+      FB_PAGE_ID: ""
+      FB_PAGE_ACCESS_TOKEN: ""
+      FB_ACCESS_TOKEN: ""
+      IG_USER_ID: ""
+      IG_ACCESS_TOKEN: ""
+      IG_BUSINESS_ACCESS_TOKEN: ""
+      IG_GRAPH_HOST: ""
+      # 🌉 الجسر — هو اللي كينشر
       REELS_WORKER_URL: ${{ vars.REELS_WORKER_URL }}
       REELS_WORKER_KEY: ${{ secrets.REELS_WORKER_KEY }}
     steps:
@@ -111,7 +201,16 @@ jobs:
 
       - name: Validate configuration without printing secrets
         run: |
-          node -e 'const names=["DATABASE_URL","PUBLIC_BASE_URL","AWS_ENDPOINT_URL_S3","AWS_REGION","AWS_ACCESS_KEY_ID","AWS_SECRET_ACCESS_KEY"]; const missing=names.filter((name)=>!process.env[name]); if(missing.length) throw new Error(`Missing required configuration: ${missing.join(", ")}`); if(!process.env.PUBLIC_BASE_URL.startsWith("https://")) throw new Error("PUBLIC_BASE_URL must use HTTPS"); console.log("Required database, HTTPS and object-storage settings are present.");'
+          node -e 'const names=["DATABASE_URL","PUBLIC_BASE_URL","AWS_ENDPOINT_URL_S3","AWS_REGION","AWS_ACCESS_KEY_ID","AWS_SECRET_ACCESS_KEY"]; const missing=names.filter((n)=>!process.env[n]); if(missing.length) throw new Error(`Missing required configuration: ${missing.join(", ")}`); if(!process.env.PUBLIC_BASE_URL.startsWith("https://")) throw new Error("PUBLIC_BASE_URL must use HTTPS"); console.log("إعدادات التخزين والقاعدة موجودة ✅");'
+
+      - name: Show publish route
+        run: |
+          node --input-type=module <<'NODE'
+          const hasBridge = !!process.env.REELS_WORKER_URL && !!process.env.REELS_WORKER_KEY;
+          console.log(hasBridge
+            ? "🌉 النشر عبر جسر Cloudflare (التوكنات تما) — GitHub بلا توكنات."
+            : "::warning::الجسر ناقص — الفيديو غادي يتصنع بلا ما ينشر.");
+          NODE
 
       - name: Install worker dependencies
         run: npm ci --prefix worker --no-audit --no-fund
@@ -123,7 +222,33 @@ jobs:
             sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core
           fi
           ffmpeg -version | head -n 1
-          ffprobe -version | head -n 1
 
       - name: Run one worker cycle
-        run: node worker/index.mjs
+        run: tee /tmp/cycle.log | node worker/index.mjs
+
+      - name: Show cycle log tail
+        if: always()
+        run: |
+          echo "── آخر 60 سطر ──"
+          tail -n 60 /tmp/cycle.log || true
+
+      - name: Fail if the bridge was never called
+        if: ${{ always() && env.AUTO_PUBLISH == '1' && env.REELS_WORKER_URL != '' }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync } from "node:fs";
+          let log = "";
+          try { log = readFileSync("/tmp/cycle.log", "utf8"); } catch { }
+          const called = /reel_bridge_publish/.test(log);
+          const ok     = /"success"\s*:\s*true/.test(log);
+          const err    = (log.match(/"error"\s*:\s*"([^"]{4,200})"/) || [])[1];
+          if (!called) {
+            console.log("::error::الدورة ما ناداتش الجسر (reel_bridge_publish). الفيديو تصنع بصح عمره ما وصل لـCloudflare.");
+            process.exit(1);
+          }
+          if (!ok) {
+            console.log("::error::الجسر رجع فشل: " + (err || "بلا سبب واضح") + " — شوف اللوج فوق.");
+            process.exit(1);
+          }
+          console.log("✅ الجسر تنادى ونجح — النشر كيدار فـCloudflare.");
+          NODE
