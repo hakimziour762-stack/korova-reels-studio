@@ -60,25 +60,72 @@ async function download(url, dest) {
   await writeFile(dest, Buffer.from(await response.arrayBuffer()));
 }
 
-/* 🆕 صورة بديلة: إلا الخبر ما عندوش صورة، نصنعو بطاقة عنوان (PNG) بالـImageMagick
-   باش الريل ما يطيحش. ما تحتاجش حتى مصدر خارجي. */
+/* 🆕 صورة بديلة: إلا الخبر ما عندوش صورة، نصنعو بطاقة عنوان.
+   v2.1 — ما نستعملوش ImageMagick/Pango (كيطيح على Linux ديال Actions):
+   نكتبو SVG ونصوّرو بـffmpeg (داخل فـffmpeg أصلًا). */
+function xmlEscape(value) {
+  return String(value || "")
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&apos;");
+}
+
+function wrapTitle(text, maxChars = 22, maxLines = 6) {
+  const words = String(text || "").replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
+  const lines = [];
+  let line = "";
+  for (const word of words) {
+    if ((line + " " + word).trim().length > maxChars && line) {
+      lines.push(line.trim());
+      line = word;
+      if (lines.length >= maxLines) break;
+    } else {
+      line = `${line} ${word}`.trim();
+    }
+  }
+  if (line && lines.length < maxLines) lines.push(line.trim());
+  return lines;
+}
+
 async function titleCard(item, workDir) {
   const dest = path.join(workDir, "img0.png");
-  const text = String(item.title || "").replace(/["`$\\]/g, " ").slice(0, 140);
+  const svgPath = path.join(workDir, "card.svg");
+  const lines = wrapTitle(item.title, 24, 6);
+  const lineHeight = 78;
+  const startY = 700;
+  const tspans = lines.map((text, index) =>
+    `<tspan x="540" dy="${index === 0 ? 0 : lineHeight}">${xmlEscape(text)}</tspan>`).join("");
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0b1220"/>
+      <stop offset="55%" stop-color="#12253d"/>
+      <stop offset="100%" stop-color="#0b1220"/>
+    </linearGradient>
+  </defs>
+  <rect width="1080" height="1920" fill="url(#bg)"/>
+  <circle cx="540" cy="330" r="120" fill="none" stroke="#ffd166" stroke-width="10" opacity="0.85"/>
+  <text x="540" y="352" font-family="DejaVu Sans, Noto Sans" font-size="58" font-weight="700"
+        fill="#ffd166" text-anchor="middle">KOROVA</text>
+  <text x="540" y="620" font-family="Noto Sans Arabic, DejaVu Sans" font-size="32"
+        fill="#93a5c4" text-anchor="middle">خبر اليوم</text>
+  <text x="540" y="${startY}" font-family="Noto Sans Arabic, DejaVu Sans" font-size="64"
+        font-weight="700" fill="#ffffff" text-anchor="middle" direction="rtl">${tspans}</text>
+  <text x="540" y="1780" font-family="DejaVu Sans" font-size="36" fill="#93a5c4"
+        text-anchor="middle">korovasa.blogspot.com</text>
+</svg>`;
+  await writeFile(svgPath, svg, "utf8");
+
   try {
-    await run("magick", [
-      "-size", "1080x1920", "gradient:#0b1220-#12324f",
-      "-fill", "#ffd166", "-gravity", "north", "-pointsize", "54",
-      "-annotate", "+0+320", "KOROVA",
-      "-fill", "#ffffff", "-pointsize", "64",
-      "-annotate", "+0+520", text,
-      "-fill", "#93a5c4", "-pointsize", "34", "-gravity", "south",
-      "-annotate", "+0+140", "korovasa.blogspot.com",
-      "-quality", "92", dest,
+    await run("ffmpeg", [
+      "-hide_banner", "-y",
+      "-i", svgPath,
+      "-vf", "format=rgba,scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=0x0b1220",
+      "-frames:v", "1", "-update", "1", dest,
     ]);
     return dest;
   } catch (error) {
-    console.log("⚠️ ما قدرناش نصنعو بطاقة العنوان:", error instanceof Error ? error.message : error);
+    console.log("⚠️ بطاقة SVG ما تصنعتش:", error instanceof Error ? error.message : error);
     return null;
   }
 }
@@ -102,9 +149,21 @@ async function renderReel(item, workDir) {
     console.log("🖼️ الخبر بلا صورة — استعملنا بطاقة عنوان");
   }
   const out = path.join(workDir, "news-reel.mp4");
-  const args = [RENDER, "--title", item.title, "--body", item.body, "--icon", ICON, "--out", out];
-  for (const image of images) args.push("--image", image);
-  await run("python3", args);
+  // ✂️ body قصير: Pango بعض المرات كيطيح على نص طويل/غريب
+  const safeBody = String(item.body || "")
+    .replace(/\s+/g, " ").trim().slice(0, 260);
+  const buildArgs = (withBody) => {
+    const args = [RENDER, "--title", item.title, "--icon", ICON, "--out", out];
+    if (withBody && safeBody) args.push("--body", safeBody);
+    for (const image of images) args.push("--image", image);
+    return args;
+  };
+  try {
+    await run("python3", buildArgs(true));
+  } catch (error) {
+    console.log("⚠️ render طاح بالنص — كنعاودو بلا body:", error instanceof Error ? error.message : error);
+    await run("python3", buildArgs(false));
+  }
   const bed = ["fb-bed.mp3", "fb-bed.mp3.mp3", "fb-bed.m4a", "fb-bed.wav"]
     .map((n) => path.join(ROOT, "assets", "music", n))
     .find((p) => existsSync(p));
@@ -152,19 +211,31 @@ async function chooseNews(seen, force) {
       }
       console.log("ℹ️ البلوق ما عندو مقال جديد — كندوزو لمصادر RSS");
     } catch (error) {
-      console.log("⚠️ البلوق طاح:", error instanceof Error ? error.message : error);
+      const message = error instanceof Error ? error.message : String(error);
+      // XML = المصدر رجع RSS ماشي JSON — عادي، ماشي عطب
+      if (/Unexpected token '?</.test(message) || /not valid JSON/i.test(message)) {
+        console.log("ℹ️ مصدر البلوق رجع XML/RSS ماشي JSON — كندوزو لمصادر RSS");
+      } else {
+        console.log("⚠️ البلوق طاح:", message);
+      }
     }
   }
 
   // 🆕 المسار الجديد: RSS + أولوية + ضمان صورة
   const pick = await pickTopStory({ seenIds });
-  if (!pick) return null;
+
+  if (!pick || pick.noPick) {
+    if (pick?.debug) console.log(JSON.stringify({ debug: pick.debug, feed_errors: pick.feedErrors }, null, 2));
+    return null;
+  }
 
   console.log(JSON.stringify({
     picked: pick.title, tier: pick.tierLabel, score: pick.score,
     age_hours: pick.ageHours, images: (pick.images || []).length,
     source: pick.source, url: pick.url,
-    alternates: pick.alternates, feed_errors: pick.feedErrors,
+    alternates: pick.alternates,
+    debug: pick.debug,
+    feed_errors: pick.feedErrors,
   }, null, 2));
 
   return {
