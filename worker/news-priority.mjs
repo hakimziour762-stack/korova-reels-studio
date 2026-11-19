@@ -281,7 +281,9 @@ export function pickBest(stories, opts = {}) {
   }));
   /* 🌍 v1.2 — فلتر اللغة */
   const mode = (opts.languageMode || CFG.languageMode || "ar-first").toLowerCase();
-  const isArabic = (s) => /[\u0600-\u06FF]/.test(s.title || "") || s.sourceLang === "ar";
+  /* 🔴 لازم العنوان نفسو بالعربية — ماشي غير المصدر.
+     dzfoot مثلاً جزائري بصح كيكتب بالفرنسية ⇒ كيتنحى. */
+  const isArabic = (s) => /[\u0600-\u06FF]/.test(s.title || "");
   const before = stories.length;
   if (mode === "ar-only") {
     const ar = stories.filter(isArabic);
@@ -301,7 +303,8 @@ export function pickBest(stories, opts = {}) {
     .filter((s) => s.score >= CFG.minScore)
     .sort(CFG.tierFirst ? (a, b) => (b.priority - a.priority) || (b.score - a.score)
                         : (a, b) => b.score - a.score);
-  return { picked: scored[0] || null, ranked: scored.slice(0, 12), langFiltered };
+  // 🔑 نرجّعو 40 مرشح باش الـpicker يلقى واحد بصورة (ماشي 12 برك)
+  return { picked: scored[0] || null, ranked: scored.slice(0, 40), langFiltered };
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -445,13 +448,23 @@ export async function pickTopStory({ seenIds = [], seenTitles = [], now = Date.n
   };
   if (!picked) return { noPick: true, debug, feedErrors: errors };
 
-  /* 🖼️ v1.3 — الصورة إجبارية: نجرّبو المرشحين بالترتيب (طبقة ثم نقطة)
-     وناخدو أول واحد عندو صورة حقيقية. بلا صورة ⇒ ما ننشروش. */
+  /* 🖼️ v1.7 — الصورة إجبارية، بصح ماشي بلا نهاية:
+     • إلا كاين خبر **بصورة + عمره < 12 ساعة** ⇒ هو الأول (حديث + بصورة).
+     • وإلا نرجعو للترتيب العادي (صورة ثم طبقة ثم نقطة).
+     هادشي كيمنع «مؤسسة عمرها 11 ساعة» تفوت «منتخب عمره ساعة». */
+  /* 🔑 v1.6 — الأولوية للصورة: خبر بلا صورة ما كيتنشروش أصلًا.
+     إذن المرشحين كيترتّبو: (عندو صورة ؟ ثم الطبقة ثم النقطة).
+     هادشي كيخلّي dzfoot/echorouk/ennahar/hespress (100% صور) يفوتو
+     فيدات Google News اللي ما عندهاش og:image. */
   const noImage = (r) => (r.images || []).length === 0;
-  const candidates = [
-    ...ranked.filter((r) => !noImage(r)),   // عندهم صورة من الفيد
-    ...ranked.filter(noImage),              // نجربو ليهم og:image
-  ].slice(0, 10);
+  const freshWithImage = ranked
+    .filter((r) => !noImage(r) && r.ageHours <= 12)
+    .sort((a, b) => b.score - a.score);   // ⚡ الأحدث/الأقوى أولًا
+  const candidates = (freshWithImage.length
+    ? [...freshWithImage, ...ranked.filter((r) => !freshWithImage.includes(r))
+        .sort((a, b) => (noImage(a) - noImage(b)) || (b.priority - a.priority) || (b.score - a.score))]
+    : [...ranked].sort((a, b) => (noImage(a) - noImage(b)) || (b.priority - a.priority) || (b.score - a.score))
+  ).slice(0, 16);
 
   const tried = [];
   for (const cand of candidates) {
