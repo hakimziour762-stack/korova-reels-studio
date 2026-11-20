@@ -1,0 +1,23 @@
+name: Records - manual preview only
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core libfribidi0 libraqm0
+          python3 -m pip install 'Pillow>=10,<12' 'numpy>=1.26,<3'
+      - name: Render preview only
+        run: bash records-preview/render.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: korova-records-preview
+          path: records-preview/output/korova-preview.mp4
+          retention-days: 7
