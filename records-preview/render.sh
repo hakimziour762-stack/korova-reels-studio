@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/work"
+python3 apply_brand.py
 for cmd in python3 ffmpeg; do command -v "$cmd" >/dev/null || { echo "Missing: $cmd"; exit 1; }; done
 python3 -c 'import PIL, numpy; from PIL import features; assert features.check("raqm"), "Pillow needs libraqm for Arabic"'
 python3 - <<'PY'
