@@ -1,21 +1,44 @@
 name: Records - manual preview only
+
 on:
   workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
   render:
     runs-on: ubuntu-latest
     timeout-minutes: 35
+
+    env:
+      PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+      PHOTO_CACHE_DIR: /tmp/korova-photo-cache
+
     steps:
       - uses: actions/checkout@v4
+
       - name: Install dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg fonts-dejavu-core libfribidi0 libraqm0
           python3 -m pip install 'Pillow>=10,<12' 'numpy>=1.26,<3'
+
+      - name: Date for photo cache
+        id: date
+        run: echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore photo search cache
+        uses: actions/cache@v4
+        with:
+          path: /tmp/korova-photo-cache
+          key: records-photo-${{ runner.os }}-${{ steps.date.outputs.day }}-${{ github.run_id }}
+          restore-keys: |
+            records-photo-${{ runner.os }}-
+
       - name: Render preview only
         run: bash records-preview/render.sh
+
       - uses: actions/upload-artifact@v4
         with:
           name: korova-records-preview
