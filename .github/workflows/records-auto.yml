@@ -1,0 +1,82 @@
+name: Korova content reels
+on:
+  schedule:
+    - cron: '20 13,19 * * *'
+  workflow_dispatch:
+    inputs:
+      section:
+        description: 'Section'
+        type: choice
+        default: stadiums
+        options: [stadiums, quotes, tactics]
+      publish:
+        description: 'Publish after review of rights'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: korova-records-only
+  cancel-in-progress: false
+jobs:
+  records:
+    if: ${{ github.event_name == 'workflow_dispatch' || vars.RECORDS_AUTO_ENABLED == '1' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+      PHOTO_CACHE_DIR: /tmp/korova-photo-cache
+      RECORDS_RIGHTS_CONFIRMED: ${{ vars.RECORDS_RIGHTS_CONFIRMED }}
+      RECORDS_RIGHTS_NOTE: ${{ vars.RECORDS_RIGHTS_NOTE }}
+      REELS_WORKER_URL: ${{ vars.REELS_WORKER_URL }}
+      REELS_WORKER_KEY: ${{ secrets.REELS_WORKER_KEY }}
+      AWS_ENDPOINT_URL_S3: ${{ vars.AWS_ENDPOINT_URL_S3 }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      MEDIA_BUCKET: ${{ vars.MEDIA_BUCKET }}
+      MEDIA_PUBLIC_BASE_URL: ${{ vars.MEDIA_PUBLIC_BASE_URL }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      SELECTED: ${{ inputs.section }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core libfribidi0 libraqm0
+          python3 -m pip install 'Pillow>=10,<12' 'numpy>=1.26,<3'
+          npm ci --prefix worker --no-audit --no-fund
+      - name: Choose section
+        run: |
+          if [ -n "$SELECTED" ]; then
+            echo "RECORDS_SECTION=$SELECTED" >> "$GITHUB_ENV"
+          else
+            python3 - <<'PY' >> "$GITHUB_ENV"
+          from datetime import datetime, timedelta, timezone
+          t = datetime.now(timezone.utc) + timedelta(hours=1)
+          i = (t.date().toordinal()*2 + (t.hour >= 17)) % 3
+          print('RECORDS_SECTION=' + ['stadiums','quotes','tactics'][i])
+          PY
+          fi
+      - name: Cache date
+        id: date
+        run: echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: /tmp/korova-photo-cache
+          key: records-auto-photo-${{ runner.os }}-${{ steps.date.outputs.day }}-${{ github.run_id }}
+          restore-keys: |
+            records-auto-photo-${{ runner.os }}-
+      - name: Build reel
+        run: bash records-preview/render.sh
+      - name: Save preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: korova-records-preview
+          path: records-preview/output/korova-preview.mp4
+          retention-days: 7
+      - name: Publish via Worker
+        if: ${{ (github.event_name == 'schedule' && vars.RECORDS_AUTO_ENABLED == '1') || inputs.publish == true }}
+        run: node records-preview/publish-records.mjs
