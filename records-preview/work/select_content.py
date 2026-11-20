@@ -1,7 +1,7 @@
 import json, os
 from pathlib import Path
 
-stadium_source='UEFA · نهائيات الأبطال'
+stadium_source='UEFA / FIFA'
 stadium_link='https://it.uefa.com/uefachampionsleague/history/winners/finals/'
 quote_source='FIFA · 2024'
 quote_link='https://www.fifa.com/en/tournaments/mens/worldcup/articles/johan-cruyff-tribute-netherlands-total-football-ajax-barcelona'
@@ -10,19 +10,49 @@ refs=['https://www.uefa.com/uefachampionsleague/news/029d-1ec35936bff7-722086a73
 def make(name,number,unit,place,talk,source,year,link,subject,kind,query):
     return {'name':name,'n':number,'unit':unit,'place':place,'talk':talk,'src':source+' · '+year,'sourceUrl':link,'nameEn':subject,'photoKind':kind,'photoSearch':query}
 
-def stadium(n,y,p,t,e):
-    return make(n,y,'نهائي أوروبا',p,t,stadium_source,y,stadium_link,e,'stadium',e+' stadium')
+def stadium(n, y, p, t, e):
+    return make(
+        n, y, 'محطات تاريخية', p, t,
+        stadium_source, y, stadium_link,
+        e, 'stadium', e + ' stadium'
+    )
 def quote(n,t):
     return make(n,'2024','من أفكاره','يوهان كرويف',t,quote_source,'2024',quote_link,'Johan Cruyff','celebration','Johan Cruyff goal celebration')
 def tactic(n,t,ref,y,subject,search):
     return make(n,y,'تكتيك','شرح مبسط',t,'UEFA',y,ref,subject,'match',search)
 sections={
- 'stadiums':{'title':'ملاعب صنعت التاريخ','cards':[
- stadium('ويمبلي','2013','لندن','شهد نهائي دوري الأبطال بين بايرن ميونخ وبوروسيا دورتموند، في مواجهة جمعت اثنين من كبار ألمانيا.','Wembley Stadium'),
- stadium('سانتياغو برنابيو','2010','مدريد','احتضن نهائي أوروبا الذي جمع إنتر ميلان وبايرن ميونخ، وانتهى بتتويج الفريق الإيطالي.','Santiago Bernabeu'),
- stadium('سان سيرو','2001','ميلانو','استضاف نهائياً بين بايرن ميونخ وفالنسيا، حُسم بركلات الترجيح لصالح الفريق الألماني.','San Siro'),
- stadium('كامب نو','1999','برشلونة','كان مسرحاً لعودة مانشستر يونايتد أمام بايرن ميونخ في الدقائق الأخيرة من نهائي استثنائي.','Camp Nou'),
- stadium('أولد ترافورد','2003','مانشستر','احتضن النهائي الإيطالي بين ميلان ويوفنتوس، الذي انتهى بتتويج ميلان بركلات الترجيح.','Old Trafford') ]},
+ 'stadiums': {'title': 'ملاعب صنعت التاريخ', 'cards': [
+    stadium(
+        'ويمبلي', '2013', 'لندن',
+        'في ويمبلي القديم رُفع كأس العالم عام 1966، '
+        'وفي الملعب الجديد توّج بايرن بدوري الأبطال عام 2013.',
+        'Wembley Stadium'
+    ),
+    stadium(
+        'سانتياغو برنابيو', '1982', 'مدريد',
+        'شهد تتويج إيطاليا بكأس العالم عام 1982، '
+        'ثم رفع إنتر فيه كأس دوري الأبطال عام 2010.',
+        'Santiago Bernabeu'
+    ),
+    stadium(
+        'سان سيرو', '2001', 'ميلانو',
+        'تُوّج إنتر بكأس أوروبا على أرضه عام 1965، '
+        'وعاد اللقب إلى الملعب مع بايرن ميونخ عام 2001.',
+        'San Siro'
+    ),
+    stadium(
+        'كامب نو', '1999', 'برشلونة',
+        'احتضن نهائي أوروبا عام 1989، ثم شهد عودة '
+        'مانشستر يونايتد أمام بايرن في الوقت بدل الضائع عام 1999.',
+        'Camp Nou'
+    ),
+    stadium(
+        'أولد ترافورد', '2003', 'مانشستر',
+        'استضاف البرتغال والمجر في كأس العالم عام 1966، '
+        'ثم نهائي ميلان ويوفنتوس الأوروبي عام 2003.',
+        'Old Trafford'
+    ),
+ ]},
  'quotes':{'title':'أفكار يوهان كرويف','cards':[
  quote('حارس يبدأ الهجوم','«حارس المرمى هو المهاجم الأول، والمهاجم هو المدافع الأول». ربط كرويف بين أدوار الفريق جميعاً.'),
  quote('كرة القدم متعة','«أريد أن يأتي الناس إلى الملعب ويستمتعوا. يجب أن تكون كرة القدم مصدر فرح». هكذا شرح نظرته للعبة.'),
