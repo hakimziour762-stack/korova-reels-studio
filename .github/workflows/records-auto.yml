@@ -1,7 +1,7 @@
 name: Korova content reels
 on:
   schedule:
-    - cron: '20 13,19 * * *'
+        - cron: '10 11,17 * * *'
   workflow_dispatch:
     inputs:
       section:
