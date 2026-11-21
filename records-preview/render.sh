@@ -19,5 +19,12 @@ PFX=q python3 buildFrames-analysis.py
 INTRO_BG="$(python3 -c 'import json,os; print(json.load(open(os.environ["CARDS_JSON"]))[0]["photo"])')" INTRO_EP="أرقام اليوم" INTRO_T="$(python3 -c 'import json; print(json.load(open("section.json"))["title"])')" INTRO_S="خمس حكايات" python3 introLive.py
 python3 -u animateAnalysis.py
 mkdir -p ../output
-ffmpeg -hide_banner -loglevel error -y -framerate 30 -i fr_%04d.jpg -i ref-music.m4a -filter_complex '[1:a]atrim=0:25,asetpts=PTS-STARTPTS,asplit=2[a][b];[a][b]acrossfade=d=1,atrim=0:48.1,afade=t=out:st=47.2:d=0.9[m]' -map 0:v -map '[m]' -c:v libx264 -pix_fmt yuv420p -crf 22 -preset fast -c:a aac -b:a 192k -t 48.1 -movflags +faststart ../output/korova-preview.mp4
-echo 'Created records-preview/output/korova-preview.mp4'
+ffmpeg -hide_banner -loglevel error -y \
+  -framerate 30 -i fr_%04d.jpg \
+  -i ref-music.mp3 \
+  -filter_complex '[1:a]atrim=start=160:duration=48.1,asetpts=PTS-STARTPTS,afade=t=out:st=47.2:d=0.9[m]' \
+  -map 0:v -map '[m]' \
+  -c:v libx264 -pix_fmt yuv420p -crf 22 -preset fast \
+  -c:a aac -b:a 192k \
+  -t 48.1 -movflags +faststart \
+  ../output/korova-preview.mp4
