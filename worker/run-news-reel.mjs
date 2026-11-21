@@ -302,11 +302,37 @@ async function chooseNews(seen, force) {
     title: cleanText(pick.title),
     body: cleanText(pick.summary),
     images: pick.images || [],
+    link: pick.resolvedUrl || pick.url || "",
     source: pick.source,
     tier: pick.tier,
   };
 }
+function validateNewsDetails(item) {
+  const title = String(item.title || "").trim();
+  const body = String(item.body || "").replace(/\s+/g, " ").trim();
 
+  if (!title || !body) return "العنوان أو التفاصيل فارغة";
+
+  // ملخصات RSS التي تشير إلى أن النص مبتور.
+  if (/\[\s*(?:\.{2,}|…)\s*\]|…|\.{3,}/.test(body)) {
+    return "تفاصيل الخبر مقطوعة";
+  }
+
+  // توقيع شائع يضيفه WordPress إلى نهاية الملخص.
+  if (/\bthe post\b[\s\S]*\bappeared first on\b/i.test(body)
+      || /\bappeared first on\b/i.test(body)) {
+    return "التفاصيل تحتوي على توقيع المصدر";
+  }
+
+  if (body.length < 120) return "التفاصيل قصيرة جداً";
+
+  // منع نص ينتهي في وسط جملة.
+  if (!/[.!?؟。]["'»”)]*$/.test(body)) {
+    return "التفاصيل لا تنتهي بجملة مكتملة";
+  }
+
+  return "";
+}
 async function main() {
   const once = process.env.WORKER_ONCE !== "0";
   const publish = process.env.AUTO_PUBLISH === "1";
@@ -321,7 +347,18 @@ async function main() {
     }
     return;   // ✅ exit 0 — ما نخليوهش يفشل بلا داعي
   }
-
+  const detailProblem = validateNewsDetails(item);
+  if (detailProblem) {
+    console.log(JSON.stringify({
+      skipped: true,
+      reason: detailProblem,
+      title: item.title,
+      source: item.source || "blog",
+      link: item.link || "",
+    }, null, 2));
+    console.log("::warning::توقف النشر: تفاصيل الخبر غير صالحة للريل.");
+    return;
+  }
   const workDir = await mkdtemp(path.join(os.tmpdir(), "korova-news-"));
   await mkdir(workDir, { recursive: true });
   try {
