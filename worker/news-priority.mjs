@@ -167,7 +167,45 @@ export function extractImages(block, summary) {
   for (const m of String(summary || "").matchAll(/<img[^>]+src=["']([^"']+)["']/gi)) push(m[1]);
   return found.slice(0, 5);
 }
+export function safeNewsExcerpt(value) {
+  const text = cleanText(value)
+    .replace(/\bthe post\b[\s\S]*$/i, "")
+    .trim();
 
+  if (!text || !/[\u0600-\u06FF]/.test(text)) return "";
+
+  const sentences = text.split(/(?<=[.!?؟])\s+/);
+  const selected = [];
+  let length = 0;
+
+  for (const part of sentences) {
+    const sentence = part.trim();
+    if (!sentence) continue;
+
+    // لا نستعمل جملة مقطوعة أو ناقصة النهاية.
+    if (
+      !/[.!?؟]["'»”)]*$/.test(sentence) ||
+      /\[\s*(?:\.{2,}|…)\s*\]|…|\.{3,}/.test(sentence)
+    ) {
+      break;
+    }
+
+    const nextLength =
+      length + (selected.length ? 1 : 0) + sentence.length;
+
+    if (nextLength > 900) break;
+
+    selected.push(sentence);
+    length = nextLength;
+
+    if (selected.length === 3) break;
+  }
+
+  const result = selected.join(" ");
+
+  // خبر بتفاصيل غير كافية لا يُنشر.
+  return selected.length >= 2 && result.length >= 120 ? result : "";
+}
 export function parseFeed(xml, source) {
   const out = [];
   const blocks = xml.match(/<(item|entry)\b[\s\S]*?<\/(item|entry)>/gi) || [];
@@ -180,7 +218,11 @@ export function parseFeed(xml, source) {
     const date = pick("pubDate") || pick("published") || pick("updated") || pick("dc:date");
     const t = Date.parse(date);
     const items = (b.match(/<source[^>]*>([\s\S]*?)<\/source>/gi) || []).map((x) => decode(x));
-    const summaryText = cleanText(pick("description") || pick("summary") || pick("content"));
+    const summaryText =
+      safeNewsExcerpt(pick("content:encoded")) ||
+      safeNewsExcerpt(pick("content")) ||
+      safeNewsExcerpt(pick("description")) ||
+      safeNewsExcerpt(pick("summary"));
     out.push({
       title: cleanText(pick("title")),
       images: extractImages(b, b),
@@ -468,6 +510,14 @@ export async function pickTopStory({ seenIds = [], seenTitles = [], now = Date.n
 
   const tried = [];
   for (const cand of candidates) {
+    if (!cand.summary) {
+      tried.push({
+        title: cand.title.slice(0, 50),
+        reason: "invalid_details",
+      });
+      continue;
+    }
+
     const withImg = await ensureImages(cand);
     tried.push({ title: cand.title.slice(0, 50), tier: cand.tier, got: withImg.images.length, via: withImg.resolvedUrl && withImg.resolvedUrl !== cand.url ? "publisher" : "feed/direct" });
     if (!requireImage || withImg.images.length) {
