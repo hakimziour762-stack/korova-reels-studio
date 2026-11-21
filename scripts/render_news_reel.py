@@ -247,11 +247,37 @@ def concat_reel(clips: list[Path], audio: Path, dest: Path, work: Path) -> None:
 
 def split_news(title: str, body: str) -> list[tuple[str, str]]:
     title = " ".join(title.split())
-    sentences = [s.strip() for s in body.replace("!", ".").replace("؟", ".").split(".") if s.strip()]
-    a = sentences[0] if sentences else body[:90]
-    b = sentences[1] if len(sentences) > 1 else a
-    c = sentences[2] if len(sentences) > 2 else "تابع كوروفا باش ما يفوتك حتى جديد."
-    return [(title, a), ("التفاصيل", b), ("كوروفا", c)]
+    words = body.split()
+
+    if not title or not words:
+        raise ValueError("العنوان أو التفاصيل فارغة")
+
+    chunks = []
+    current = ""
+    limit = 120
+
+    for word in words:
+        if len(word) > limit:
+            raise ValueError("كلمة طويلة جداً؛ تعذر عرض النص كاملاً")
+
+        candidate = (current + " " + word).strip()
+
+        if len(candidate) > limit:
+            chunks.append(current)
+            current = word
+        else:
+            current = candidate
+
+    if current:
+        chunks.append(current)
+
+    if len(chunks) > 12:
+        raise ValueError("التفاصيل طويلة جداً؛ لن نقصّها أو ننشرها ناقصة")
+
+    return [
+        (title if i == 0 else "التفاصيل", text)
+        for i, text in enumerate(chunks)
+    ]
 
 
 def render(title: str, body: str, images: list[Path], logo: Path, out: Path) -> None:
