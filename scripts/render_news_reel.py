@@ -248,24 +248,35 @@ def concat_reel(clips: list[Path], audio: Path, dest: Path, work: Path) -> None:
 
 def split_news(title: str, body: str) -> list[tuple[str, str]]:
     title = " ".join(title.split())
-    words = body.split()
+    body = " ".join(body.split())
 
-    if not title or not words:
+    if not title or not body:
         raise ValueError("العنوان أو التفاصيل فارغة")
 
+    # نقسم عند علامات الوقف المتبوعة بمسافة.
+    # النقطة داخل رقم مثل 31.2 لا تقسم الرقم.
+    clauses = [
+        part.strip()
+        for part in re.split(r"(?<=[.!?؟،؛])\s+", body)
+        if part.strip()
+    ]
+
+    limit = 180
     chunks = []
     current = ""
-    limit = 120
 
-    for word in words:
-        if len(word) > limit:
-            raise ValueError("كلمة طويلة جداً؛ تعذر عرض النص كاملاً")
+    for clause in clauses:
+        # لا نقطع عبارة طويلة عشوائياً في وسطها.
+        if len(clause) > limit:
+            raise ValueError(
+                "عبارة طويلة بلا فاصلة مناسبة؛ توقف التصيير"
+            )
 
-        candidate = (current + " " + word).strip()
+        candidate = f"{current} {clause}".strip()
 
-        if len(candidate) > limit:
+        if current and len(candidate) > limit:
             chunks.append(current)
-            current = word
+            current = clause
         else:
             current = candidate
 
@@ -273,7 +284,11 @@ def split_news(title: str, body: str) -> list[tuple[str, str]]:
         chunks.append(current)
 
     if len(chunks) > 12:
-        raise ValueError("التفاصيل طويلة جداً؛ لن نقصّها أو ننشرها ناقصة")
+        raise ValueError("التفاصيل تحتاج أكثر من 12 مشهداً")
+
+    # نتأكد أن التقسيم لم يحذف أي كلمة.
+    if " ".join(chunks) != body:
+        raise ValueError("تعذر تقسيم التفاصيل دون فقدان نص")
 
     return [
         (title if i == 0 else "التفاصيل", text)
