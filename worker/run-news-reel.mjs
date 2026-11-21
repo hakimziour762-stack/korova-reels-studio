@@ -195,20 +195,17 @@ async function renderReel(item, workDir) {
   /* ✂️ --body إجباري فـrender_news_reel.py ⇒ عمّرو دايمًا.
      v2.2: ننظّفو النص (RTL marks + &nbsp;) قبل ما يمشي لـPango،
      وإلا شكون: "Entity name nbsp is not known" ⇒ render كيطيح. */
-  const cleanBody = cleanText(item.body).slice(0, 240) || " ";
+  const cleanBody = cleanText(item.body);
+if (!cleanBody) {
+  throw new Error("تفاصيل الخبر فارغة — لن يُنشر الريل");
+}
   const cleanTitle = cleanText(item.title).slice(0, 180) || "خبر من كوروفا";
   const buildArgs = (body) => {
     const args = [RENDER, "--title", cleanTitle, "--body", body || " ", "--icon", ICON, "--out", out];
     for (const image of images) args.push("--image", image);
     return args;
   };
-  try {
-    await run("python3", buildArgs(cleanBody));
-  } catch (error) {
-    console.log("⚠️ render طاح — كنعاودو بنص مبسّط:", error instanceof Error ? error.message : error);
-    const simple = cleanBody.split(" ").slice(0, 12).join(" ");
-    await run("python3", buildArgs(simple || " "));
-  }
+await run("python3", buildArgs(cleanBody));
   /* 🎵 v2.3 — الموسيقى غير للفيسبوك.
      إنستغرام كتزيد هي الموسيقى (IG_AUDIO_QUERY) فوق الصوت،
      وإلا خلّينا fb-bed ⇒ تصير جوج موسيقى فوق بعضها. */
@@ -303,7 +300,7 @@ async function chooseNews(seen, force) {
   return {
     id: pick.url || pick.title,           // ⚠️ الديدوب = الرابط (ماشي post-…)
     title: cleanText(pick.title),
-    body: cleanText(pick.summary).slice(0, 900),
+    body: cleanText(pick.summary),
     images: pick.images || [],
     source: pick.source,
     tier: pick.tier,
