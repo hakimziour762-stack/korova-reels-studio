@@ -3,7 +3,7 @@ name: KOROVA Records — ريلز الأرقام تلقائي (Render & Publish)
 # النشر التلقائي الكامل لريلز الأرقام:
 #   1) يبني الفيديو (records-preview/render.sh → 1080×1920 H.264+AAC)
 #   2) ينشره fail-closed (scripts/publish-records.mjs → S3 lock ذرّي → جسر النشر)
-# التفعيل: ضع var اسمه KOROVA_RECORDS_LIVE=1 في إعدادات المستودع (نفس ستايل KOROVA_SOCIAL_LIVE).
+# التفعيل: ضع var اسمه RECORDS_AUTO_ENABLED=1 (أو KOROVA_RECORDS_LIVE=1) في إعدادات المستودع.
 # الجدولة الافتراضية: مرة في اليوم 12:25 بتوقيت الجزائر — عدّل cron كما تحب.
 
 on:
@@ -29,19 +29,19 @@ concurrency:
 
 jobs:
   records:
-    if: github.event_name != 'schedule' || vars.KOROVA_RECORDS_LIVE == '1'
+    if: github.event_name != 'schedule' || vars.RECORDS_AUTO_ENABLED == '1' || vars.KOROVA_RECORDS_LIVE == '1'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
       RECORDS_RIGHTS_CONFIRMED: "1"
       RECORDS_RIGHTS_NOTE: "${{ vars.RECORDS_RIGHTS_NOTE || 'Korova Records automated pipeline - original stat cards, free-provider photos validated at render time, licensed music bed.' }}"
       PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
-      AWS_ENDPOINT_URL_S3: ${{ secrets.AWS_ENDPOINT_URL_S3 }}
-      AWS_REGION: ${{ secrets.AWS_REGION || 'auto' }}
+      AWS_ENDPOINT_URL_S3: ${{ vars.AWS_ENDPOINT_URL_S3 || secrets.AWS_ENDPOINT_URL_S3 }}
+      AWS_REGION: ${{ vars.AWS_REGION || secrets.AWS_REGION || 'auto' }}
       AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
       MEDIA_BUCKET: ${{ vars.MEDIA_BUCKET || 'korova-reels' }}
-      REELS_WORKER_URL: ${{ secrets.REELS_WORKER_URL }}
+      REELS_WORKER_URL: ${{ vars.REELS_WORKER_URL || secrets.REELS_WORKER_URL }}
       REELS_WORKER_KEY: ${{ secrets.REELS_WORKER_KEY }}
     steps:
       - uses: actions/checkout@v4
@@ -70,13 +70,16 @@ jobs:
         run: |
           set -euo pipefail
           missing=0
-          for f in records-preview/render.sh records-preview/work/select_content.py records-preview/work/introLive.py records-preview/work/ref-music.m4a worker/news-storage.mjs worker/package.json; do
+          for f in records-preview/render.sh records-preview/work/select_content.py records-preview/work/introLive.py records-preview/work/ref-music.m4a records-preview/work/frame_overlay.png records-preview/work/korova-logo.jpg worker/news-storage.mjs worker/package.json; do
             if [ ! -f "$f" ]; then echo "::warning::MISSING: $f — أضفه قبل أول نشر"; missing=1; fi
           done
           if [ "$missing" = "1" ]; then echo "::error::Pipeline files missing — nothing was rendered or published."; exit 1; fi
 
       - name: Render the numbers reel (1080×1920, 48s)
         run: bash records-preview/render.sh
+
+      - name: Install publish dependencies (@aws-sdk/client-s3)
+        run: npm install --omit=dev --prefix worker
 
       - name: Publish to Facebook + Instagram (fail-closed, atomic lock)
         if: github.event_name == 'schedule' || inputs.mode == 'publish'
