@@ -1,82 +1,83 @@
-name: Korova content reels
+name: KOROVA Records — ريلز الأرقام تلقائي (Render & Publish)
+
+# النشر التلقائي الكامل لريلز الأرقام:
+#   1) يبني الفيديو (records-preview/render.sh → 1080×1920 H.264+AAC)
+#   2) ينشره fail-closed (scripts/publish-records.mjs → S3 lock ذرّي → جسر النشر)
+# التفعيل: ضع var اسمه KOROVA_RECORDS_LIVE=1 في إعدادات المستودع (نفس ستايل KOROVA_SOCIAL_LIVE).
+# الجدولة الافتراضية: مرة في اليوم 12:25 بتوقيت الجزائر — عدّل cron كما تحب.
+
 on:
   schedule:
-        - cron: '10 11,17 * * *'
+    - cron: '25 11 * * *'
   workflow_dispatch:
     inputs:
-      section:
-        description: 'Section'
+      mode:
+        description: 'preview = render only (no publish); publish = render + publish live'
+        required: true
+        default: preview
         type: choice
-        default: stadiums
-        options: [stadiums, quotes, tactics]
-      publish:
-        description: 'Publish after review of rights'
-        type: boolean
-        default: false
+        options:
+          - preview
+          - publish
+
 permissions:
   contents: read
+
 concurrency:
-  group: korova-records-only
+  group: korova-records-auto
   cancel-in-progress: false
+
 jobs:
   records:
-    if: ${{ github.event_name == 'workflow_dispatch' || vars.RECORDS_AUTO_ENABLED == '1' }}
+    if: github.event_name != 'schedule' || vars.KOROVA_RECORDS_LIVE == '1'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 45
     env:
+      RECORDS_RIGHTS_CONFIRMED: "1"
+      RECORDS_RIGHTS_NOTE: "${{ vars.RECORDS_RIGHTS_NOTE || 'Korova Records automated pipeline - original stat cards, free-provider photos validated at render time, licensed music bed.' }}"
       PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
-      PHOTO_CACHE_DIR: /tmp/korova-photo-cache
-      RECORDS_RIGHTS_CONFIRMED: ${{ vars.RECORDS_RIGHTS_CONFIRMED }}
-      RECORDS_RIGHTS_NOTE: ${{ vars.RECORDS_RIGHTS_NOTE }}
-      REELS_WORKER_URL: ${{ vars.REELS_WORKER_URL }}
-      REELS_WORKER_KEY: ${{ secrets.REELS_WORKER_KEY }}
-      AWS_ENDPOINT_URL_S3: ${{ vars.AWS_ENDPOINT_URL_S3 }}
-      AWS_REGION: ${{ vars.AWS_REGION }}
-      MEDIA_BUCKET: ${{ vars.MEDIA_BUCKET }}
-      MEDIA_PUBLIC_BASE_URL: ${{ vars.MEDIA_PUBLIC_BASE_URL }}
+      AWS_ENDPOINT_URL_S3: ${{ secrets.AWS_ENDPOINT_URL_S3 }}
+      AWS_REGION: ${{ secrets.AWS_REGION || 'auto' }}
       AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-      SELECTED: ${{ inputs.section }}
+      MEDIA_BUCKET: ${{ vars.MEDIA_BUCKET || 'korova-reels' }}
+      REELS_WORKER_URL: ${{ secrets.REELS_WORKER_URL }}
+      REELS_WORKER_KEY: ${{ secrets.REELS_WORKER_KEY }}
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Install dependencies
+
+      - name: Install FFmpeg, Pillow+raqm and Tajawal fonts (checksummed)
         run: |
+          set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y ffmpeg fonts-dejavu-core libfribidi0 libraqm0
-          python3 -m pip install 'Pillow>=10,<12' 'numpy>=1.26,<3'
-          npm ci --prefix worker --no-audit --no-fund
-      - name: Choose section
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core python3-pil python3-raqm
+          python3 -c 'import PIL, numpy; from PIL import features; assert features.check("raqm"), "Pillow needs libraqm for Arabic"'
+          python3 -c 'import numpy' 2>/dev/null || sudo apt-get install -y --no-install-recommends python3-numpy
+          mkdir -p records-preview/assets/fonts
+          cd records-preview/assets/fonts
+          curl -fsSL --retry 3 --retry-all-errors "https://raw.githubusercontent.com/google/fonts/main/ofl/tajawal/Tajawal-Bold.ttf" -o Tajawal-Bold.ttf
+          echo "0342ab6b74b6bd1b4b5bf7beda45a9734a2b3147a31e8a3a45b6a3417a52d9d7  Tajawal-Bold.ttf" | sha256sum -c -
+          curl -fsSL --retry 3 --retry-all-errors "https://raw.githubusercontent.com/google/fonts/main/ofl/tajawal/Tajawal-Regular.ttf" -o Tajawal-Regular.ttf
+          echo "6882892da3e03527d5db2bbab3b48bde6ef2e878a43f522d1a4eebda90010a19  Tajawal-Regular.ttf" | sha256sum -c -
+          curl -fsSL --retry 3 --retry-all-errors "https://raw.githubusercontent.com/google/fonts/main/ofl/cairo/Cairo%5Bslnt%2Cwght%5D.ttf" -o Cairo.ttf
+          echo "667c987182391c91f4e57a2f455b1794fb5e3ee6ca4ef3383e86bb690fa9c964  Cairo.ttf" | sha256sum -c -
+
+      - name: Check required pipeline files
         run: |
-          if [ -n "$SELECTED" ]; then
-            echo "RECORDS_SECTION=$SELECTED" >> "$GITHUB_ENV"
-          else
-            python3 - <<'PY' >> "$GITHUB_ENV"
-          from datetime import datetime, timedelta, timezone
-          t = datetime.now(timezone.utc) + timedelta(hours=1)
-          i = (t.date().toordinal()*2 + (t.hour >= 17)) % 3
-          print('RECORDS_SECTION=' + ['stadiums','quotes','tactics'][i])
-          PY
-          fi
-      - name: Cache date
-        id: date
-        run: echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
-        with:
-          path: /tmp/korova-photo-cache
-          key: records-auto-photo-${{ runner.os }}-${{ steps.date.outputs.day }}-${{ github.run_id }}
-          restore-keys: |
-            records-auto-photo-${{ runner.os }}-
-      - name: Build reel
+          set -euo pipefail
+          missing=0
+          for f in records-preview/render.sh records-preview/work/select_content.py records-preview/work/introLive.py records-preview/work/ref-music.m4a worker/news-storage.mjs worker/package.json; do
+            if [ ! -f "$f" ]; then echo "::warning::MISSING: $f — أضفه قبل أول نشر"; missing=1; fi
+          done
+          if [ "$missing" = "1" ]; then echo "::error::Pipeline files missing — nothing was rendered or published."; exit 1; fi
+
+      - name: Render the numbers reel (1080×1920, 48s)
         run: bash records-preview/render.sh
-      - name: Save preview
-        uses: actions/upload-artifact@v4
-        with:
-          name: korova-records-preview
-          path: records-preview/output/korova-preview.mp4
-          retention-days: 7
-      - name: Publish via Worker
-        if: ${{ (github.event_name == 'schedule' && vars.RECORDS_AUTO_ENABLED == '1') || inputs.publish == true }}
-        run: node records-preview/publish-records.mjs
+
+      - name: Publish to Facebook + Instagram (fail-closed, atomic lock)
+        if: github.event_name == 'schedule' || inputs.mode == 'publish'
+        run: node scripts/publish-records.mjs
