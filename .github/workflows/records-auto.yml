@@ -54,9 +54,11 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core python3-pil python3-raqm
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core python3-pil python3-numpy || sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core
+          # Ubuntu 26.04 ما عادش فيه python3-raqm؛ عجلات Pillow من pip كتجي بـlibraqm مدمج.
+          python3 -c 'import PIL, numpy; from PIL import features; assert features.check("raqm"), "raqm missing"' 2>/dev/null || pip install --break-system-packages --quiet --upgrade pillow numpy
           python3 -c 'import PIL, numpy; from PIL import features; assert features.check("raqm"), "Pillow needs libraqm for Arabic"'
-          python3 -c 'import numpy' 2>/dev/null || sudo apt-get install -y --no-install-recommends python3-numpy
+          python3 -c 'import numpy'
           mkdir -p records-preview/assets/fonts
           cd records-preview/assets/fonts
           curl -fsSL --retry 3 --retry-all-errors "https://raw.githubusercontent.com/google/fonts/main/ofl/tajawal/Tajawal-Bold.ttf" -o Tajawal-Bold.ttf
