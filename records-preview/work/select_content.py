@@ -1,74 +1,275 @@
-import json, os
-from pathlib import Path
+# -*- coding: utf-8 -*-
+# ريلز الأرقام — مولّد المحتوى الذاتي (v2.1 — 2026-11-24):
+#   يجيب البيانات الحيّة من ووركر كوروفا (هدّافون/صنّاع لكل دوري) ويكتب cards.json + section.json.
+#   كل تشغيلة = دوري + نوع مختلف؛ وإذا لقى أقل من 5 أسماء قابلة للتصوير كيتخطى للدوري الموالي.
+#   الأسماء: ar.wikipedia (عنوان ثم بحث) ثم Wikidata — مع تطبيع عربي (دونيلول→دونيل).
+#   الفشل الآمن: يبقى المحتوى السابق + قسم كلاسيكي بالتناوب — الريلز ما يحبسش أبداً.
+import json
+import os
+import re
+import time
+import datetime
+import urllib.parse
+import urllib.request
 
-stadium_source='UEFA / FIFA'
-stadium_link='https://it.uefa.com/uefachampionsleague/history/winners/finals/'
-quote_source='FIFA · 2024'
-quote_link='https://www.fifa.com/en/tournaments/mens/worldcup/articles/johan-cruyff-tribute-netherlands-total-football-ajax-barcelona'
-refs=['https://www.uefa.com/uefachampionsleague/news/029d-1ec35936bff7-722086a73dc1-1000--champions-league-performance-insights-liverpool-overcome/', 'https://www.uefa.com/uefachampionsleague/news/026d-135a2341dcad-6529391e42e4-1000--false-full-backs-and-full-backs-in-midfield/', 'https://www.uefa.com/uefachampionsleague/news/02aa-21cec89a929a-1e5ff57b6650-1000--champions-league-performance-insights-full-backs-showcas/']
+HERE = os.path.dirname(os.path.abspath(__file__))
+WORKER = (os.environ.get("KOROVA_MATCH_WORKER") or "https://korovasa.hakimziour762.workers.dev").rstrip("/")
+UA = "KorovaRecords/1.0 (numbers reels content)"
 
-def make(name,number,unit,place,talk,source,year,link,subject,kind,query):
-    return {'name':name,'n':number,'unit':unit,'place':place,'talk':talk,'src':source+' · '+year,'sourceUrl':link,'nameEn':subject,'photoKind':kind,'photoSearch':query}
+LEAGUES = [
+    {"id": "47", "name": "الدوري الإنجليزي", "en": "premier-league"},
+    {"id": "87", "name": "الدوري الإسباني", "en": "la-liga"},
+    {"id": "42", "name": "دوري أبطال أوروبا", "en": "ucl"},
+    {"id": "55", "name": "الدوري الإيطالي", "en": "serie-a"},
+    {"id": "54", "name": "الدوري الألماني", "en": "bundesliga"},
+    {"id": "53", "name": "الدوري الفرنسي", "en": "ligue-1"},
+    {"id": "516", "name": "الدوري الجزائري", "en": "algeria"},
+    {"id": "77", "name": "كأس العالم", "en": "world-cup"},
+    {"id": "9806", "name": "دوري الأمم الأوروبية", "en": "nations-league"},
+    {"id": "526", "name": "دوري أبطال أفريقيا", "en": "caf-cl"},
+]
+CLASSIC_SECTIONS = ["stadiums", "quotes", "tactics"]
 
-def stadium(n, y, p, t, e):
-    return make(
-        n, y, 'محطات تاريخية', p, t,
-        stadium_source, y, stadium_link,
-        e, 'stadium', e + ' stadium'
-    )
-def quote(n,t):
-    return make(n,'2024','من أفكاره','يوهان كرويف',t,quote_source,'2024',quote_link,'Johan Cruyff','celebration','Johan Cruyff goal celebration')
-def tactic(n,t,ref,y,subject,search):
-    return make(n,y,'تكتيك','شرح مبسط',t,'UEFA',y,ref,subject,'match',search)
-sections={
- 'stadiums': {'title': 'ملاعب صنعت التاريخ', 'cards': [
-    stadium(
-        'ويمبلي', '2013', 'لندن',
-        'في ويمبلي القديم رُفع كأس العالم عام 1966، '
-        'وفي الملعب الجديد توّج بايرن بدوري الأبطال عام 2013.',
-        'Wembley Stadium'
-    ),
-    stadium(
-        'سانتياغو برنابيو', '1982', 'مدريد',
-        'شهد تتويج إيطاليا بكأس العالم عام 1982، '
-        'ثم رفع إنتر فيه كأس دوري الأبطال عام 2010.',
-        'Santiago Bernabeu'
-    ),
-    stadium(
-        'سان سيرو', '2001', 'ميلانو',
-        'تُوّج إنتر بكأس أوروبا على أرضه عام 1965، '
-        'وعاد اللقب إلى الملعب مع بايرن ميونخ عام 2001.',
-        'San Siro'
-    ),
-    stadium(
-        'كامب نو', '1999', 'برشلونة',
-        'احتضن نهائي أوروبا عام 1989، ثم شهد عودة '
-        'مانشستر يونايتد أمام بايرن في الوقت بدل الضائع عام 1999.',
-        'Camp Nou'
-    ),
-    stadium(
-        'أولد ترافورد', '2003', 'مانشستر',
-        'استضاف البرتغال والمجر في كأس العالم عام 1966، '
-        'ثم نهائي ميلان ويوفنتوس الأوروبي عام 2003.',
-        'Old Trafford'
-    ),
- ]},
- 'quotes':{'title':'أفكار يوهان كرويف','cards':[
- quote('حارس يبدأ الهجوم','«حارس المرمى هو المهاجم الأول، والمهاجم هو المدافع الأول». ربط كرويف بين أدوار الفريق جميعاً.'),
- quote('كرة القدم متعة','«أريد أن يأتي الناس إلى الملعب ويستمتعوا. يجب أن تكون كرة القدم مصدر فرح». هكذا شرح نظرته للعبة.'),
- quote('السرعة والفهم','رأى كرويف أن التحرك قبل المنافس قد يجعل اللاعب يبدو أسرع، حتى عندما يكون الفرق في قراءة اللعب.'),
- quote('مواجهة الأقوياء','تحدث كرويف عن رغبته في مواجهة المنافسين الكبار مبكراً، بدلاً من الاكتفاء بتجاوز دور المجموعات.'),
- quote('تنوع المهارات','أكد أهمية القدرة على التسديد بأجزاء مختلفة من القدم وبكلتا القدمين، لتوسيع خيارات اللاعب.') ]},
- 'tactics':{'title':'أفكار تكتيكية','cards':[
- tactic('الضغط العالي','عندما تتقدم الخطوط للضغط، قد يستعيد الفريق الكرة قريباً من مرمى الخصم ويبدأ هجمة سريعة.',refs[0],'2025','Liverpool','Liverpool football match pressing'),
- tactic('الهجمة المرتدة','بعد استعادة الكرة ينطلق الفريق نحو المساحات قبل أن يعيد المنافس تنظيم دفاعه.',refs[0],'2025','Liverpool','Liverpool football counterattack'),
- tactic('الظهير في الوسط','دخول الظهير إلى العمق أثناء الاستحواذ يمنح فريقه خيار تمرير إضافياً ويساعده على السيطرة في الوسط.',refs[1],'2021','Manchester City','Manchester City football match'),
- tactic('تبادل المراكز','تبادل اللاعبين مواقعهم قد يربك الرقابة ويفتح مساحات أمام الزملاء في الهجوم.',refs[2],'2026','Sporting CP','Sporting CP football match'),
- tactic('الدفاع والتحول','تغيير ارتفاع الكتلة الدفاعية يساعد الفريق على التكيف ثم استغلال المساحات عند استعادة الكرة.',refs[0],'2025','Liverpool','Liverpool football match') ]}
-}
-choice=os.environ.get('RECORDS_SECTION','stadiums')
-if choice not in sections: raise SystemExit('RECORDS_SECTION must be stadiums, quotes or tactics')
-result=sections[choice]
-Path('cards.json').write_text(json.dumps(result['cards'],ensure_ascii=False,indent=2),encoding='utf-8')
-Path('section.json').write_text(json.dumps({'id':choice,'title':result['title'],'sourceUrl':result['cards'][0]['sourceUrl']},ensure_ascii=False),encoding='utf-8')
-print('Selected:',choice,'cards:',len(result['cards']))
+# ── بنك المواضيع المُوثَّقة (topics.json): مصدرين فأكثر لكل رقم + تاريخ تحديث ──
+try:
+    with open(os.path.join(HERE, "topics.json"), encoding="utf-8") as _tf:
+        TOPICS = (json.load(_tf) or {}).get("topics") or []
+except Exception:
+    TOPICS = []
+
+
+def get_json(url, timeout=20):
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.load(r)
+
+
+def normalize_ar(s):
+    s = re.sub(r'[\u064B-\u0652\u0640]', '', s or '')
+    for a, b in (('ڤ', 'ف'), ('ك', 'ك'), ('ة', 'ه'), ('ى', 'ي'), ('أ', 'ا'), ('إ', 'ا'), ('آ', 'ا')):
+        s = s.replace(a, b)
+    s = re.sub(r'وو+', 'و', s)
+    s = re.sub(r'يي+', 'ي', s)
+    s = re.sub(r'اا+', 'ا', s)
+    return re.sub(r'\s+', ' ', s).strip()
+
+
+def wiki_title_en(title):
+    q = urllib.parse.urlencode({
+        "action": "query", "titles": title, "prop": "langlinks",
+        "lllang": "en", "lllimit": "1", "format": "json", "redirects": "1",
+    })
+    d = get_json("https://ar.wikipedia.org/w/api.php?" + q, timeout=12)
+    for p in (d.get("query", {}).get("pages", {}) or {}).values():
+        ll = p.get("langlinks") or []
+        if ll:
+            return str(ll[0].get("*") or "").strip() or None
+    return None
+
+
+def wiki_search_en(name):
+    q = urllib.parse.urlencode({"action": "query", "list": "search", "srsearch": name, "srlimit": "3", "format": "json"})
+    d = get_json("https://ar.wikipedia.org/w/api.php?" + q, timeout=12)
+    toks = set(normalize_ar(name).split())
+    for s in d.get("query", {}).get("search", []):
+        t = str(s.get("title") or "")
+        if toks & set(normalize_ar(t).split()):
+            time.sleep(0.3)
+            en = wiki_title_en(t)
+            if en:
+                return en
+    return None
+
+
+def wikidata_en(name):
+    q = urllib.parse.urlencode({
+        "action": "wbsearchentities", "search": name, "language": "ar",
+        "uselang": "en", "format": "json", "limit": "3", "type": "item",
+    })
+    d = get_json("https://www.wikidata.org/w/api.php?" + q, timeout=12)
+    for s in d.get("search", []):
+        lab = str(s.get("label") or "")
+        if lab and all(ord(c) < 0x0600 or c == ' ' for c in lab):
+            return lab.strip()
+    return None
+
+
+def resolve_en(name_ar):
+    nn = normalize_ar(name_ar)
+    for step in (
+        lambda: wiki_title_en(name_ar),
+        lambda: wiki_title_en(nn),
+        lambda: wiki_search_en(nn),
+        lambda: wikidata_en(nn),
+    ):
+        try:
+            r = step()
+            if r:
+                return r
+        except Exception:
+            pass
+        time.sleep(0.4)
+    return None
+
+
+def talk_of(p, kind):
+    team = p.get("team") or ""
+    if kind == "scorers":
+        bits = ["%s أهداف" % p.get("goals", 0)]
+        if p.get("pen"):
+            bits.append("منها %s من ضربات الجزاء" % p["pen"])
+        if p.get("assists"):
+            bits.append("مع %s صناعة" % p["assists"])
+    else:
+        bits = ["%s صناعة" % p.get("assists", 0)]
+        if p.get("goals"):
+            bits.append("وسجّل %s أهداف" % p["goals"])
+    return "، ".join(bits) + (" مع %s هذا الموسم." % team if team else " هذا الموسم.")
+
+
+def build_for_league(lg, kind, season, round_, players):
+    cards = []
+    for p in players[:12]:
+        if len(cards) >= 5:
+            break
+        name_ar = str(p.get("player_name") or "").strip()
+        if not name_ar or not p.get("team_name"):
+            continue
+        name_en = resolve_en(name_ar)
+        if not name_en:
+            continue
+        val = p.get("goals") if kind == "scorers" else p.get("assists")
+        cards.append({
+            "tag": "LIVE · %s %s" % ("هدافو" if kind == "scorers" else "صنّاع أهداف", lg["name"]),
+            "n": str(val or 0),
+            "unit": "هدفًا" if kind == "scorers" else "صناعة",
+            "name": name_ar,
+            "nameEn": name_en,
+            "place": str(p.get("team_name") or ""),
+            "talk": talk_of({
+                "goals": int(p.get("goals") or 0),
+                "assists": int(p.get("assists") or 0),
+                "pen": int(p.get("penalty_goals") or 0),
+                "team": str(p.get("team_name") or ""),
+            }, kind),
+            "src": ("%s %s · بعد الجولة %s" % (lg["name"], season, round_)) if season
+                   else ("%s · بعد الجولة %s" % (lg["name"], round_)),
+            "photoKind": "match",
+            "photoSearch": name_en + " football",
+        })
+    return cards
+
+
+def build_live():
+    day = datetime.date.today()
+    idx = day.toordinal()
+    kind = ["scorers", "assists"][idx % 2]
+
+    # نحاول حتى 4 دوريات بالتالي — دوري بلا أسماء معروفة = يتخطى
+    for attempt in range(4):
+        lg = LEAGUES[(idx // 2 + attempt) % len(LEAGUES)]
+        sc = get_json(WORKER + "/?type=topscorers&league=" + lg["id"] + "&t=" + str(idx))
+        if not sc or not sc.get("success"):
+            continue
+        st = get_json(WORKER + "/?type=standings&league=" + lg["id"] + "&t=" + str(idx))
+        standings = (st or {}).get("standings") or []
+        round_ = max([int(r.get("played") or 0) for r in standings] or [0])
+        season = (st or {}).get("season") or sc.get("season") or ""
+        players = sc.get("topscorers") if kind == "scorers" else sc.get("topassists")
+        players = [p for p in (players or []) if p.get("player_name") and p.get("team_name")]
+        if len(players) < 5:
+            continue
+        cards = build_for_league(lg, kind, season, round_, players)
+        if len(cards) != 5:
+            print("skip:", lg["name"], "(%d/5)" % len(cards))
+            continue
+        title_word = "هدافو" if kind == "scorers" else "صنّاع أهداف"
+        title = ("%s %s %s — بعد الجولة %s" % (title_word, lg["name"], season, round_)) if season \
+                else ("%s %s — بعد الجولة %s" % (title_word, lg["name"], round_))
+        section = {
+            "id": kind,
+            "title": title,
+            "sourceUrl": "https://www.fotmob.com/leagues/%s" % lg["id"],
+            "date": day.isoformat(),
+            "cards": len(cards),
+            "league": lg["name"],
+            "kind": kind,
+        }
+        return cards, section
+    raise RuntimeError("no league produced 5 resolvable cards")
+
+
+def build_topic():
+    """موضوع موثّق من بنك المواضيع — تناوب يومي عبر topics.json."""
+    if not TOPICS:
+        raise RuntimeError("topics bank empty")
+    day = datetime.date.today()
+    topic = TOPICS[day.toordinal() % len(TOPICS)]
+    cards = []
+    for c in (topic.get("cards") or []):
+        c = dict(c)
+        c.setdefault("place", "")
+        c.setdefault("photoKind", "match")
+        if not c.get("photoSearch"):
+            c["photoSearch"] = (str(c.get("nameEn") or c.get("name") or "football")) + " football"
+        cards.append(c)
+    if not cards:
+        raise RuntimeError("topic without cards")
+    section = {
+        "id": "topics",
+        "title": str(topic.get("title") or "أرقام KOROVA"),
+        "sourceUrl": str(topic.get("sourceUrl") or "https://www.fifa.com/"),
+        "date": day.isoformat(),
+        "cards": len(cards),
+        "kind": "topic",
+        "topic": str(topic.get("id") or ""),
+        "category": str(topic.get("category") or ""),
+    }
+    return cards, section
+
+
+def main():
+    day = datetime.date.today()
+    idx = day.toordinal()
+    stream = ["scorers", "assists", "topic"]  # تناوب: حي / حي / موضوع موثّق
+    today = stream[idx % len(stream)]
+    cards = None
+    section = None
+
+    # 1) المصدر الرئيسي لليوم، ثم 2) المصدر الآخر، ثم 3) السابق — ما يحبسش أبداً
+    for src in (today, "topic" if today != "topic" else "scorers"):
+        try:
+            if src == "topic":
+                cards, section = build_topic()
+                print("TOPIC:", section["id"], "|", section["title"])
+            else:
+                cards, section = build_live()
+                print("LIVE:", section["id"], "|", section["title"])
+            break
+        except Exception as e:
+            print("WARN: %s unavailable (%s)" % (src, str(e)[:120]))
+            cards = None
+            section = None
+
+    if cards is None:
+        with open(os.path.join(HERE, "cards.json"), encoding="utf-8") as f:
+            cards = json.load(f)
+        if not (isinstance(cards, list) and len(cards) >= 1):
+            raise SystemExit("NO RENDER: لا محتوى حي ولا مواضيع ولا بطاقات سابقة")
+        section = {
+            "id": CLASSIC_SECTIONS[day.toordinal() % len(CLASSIC_SECTIONS)],
+            "title": str(cards[0].get("tag") or "أرقام اليوم").split("·")[-1].strip() or "أرقام اليوم",
+            "sourceUrl": os.environ.get("RECORDS_SOURCE_URL", "https://korovasa.blogspot.com/").strip(),
+            "date": day.isoformat(),
+            "cards": len(cards),
+        }
+
+    with open(os.path.join(HERE, "cards.json"), "w", encoding="utf-8") as f:
+        json.dump(cards, f, ensure_ascii=False, indent=2)
+    with open(os.path.join(HERE, "section.json"), "w", encoding="utf-8") as f:
+        json.dump(section, f, ensure_ascii=False, indent=2)
+    print("section.json →", section["id"], "|", section["title"])
+
+
+if __name__ == "__main__":
+    main()
