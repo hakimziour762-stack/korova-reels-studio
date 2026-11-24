@@ -19,13 +19,26 @@ def valid(name, caption, kind="celebration"):
     if kind == 'match': return bool(name_ok and re.search(r'football|soccer|match|champions|league', c))
     return False
 
-def get(url):
-    request = urllib.request.Request(url, headers={'User-Agent':UA, 'Accept':'application/json'})
-    with urllib.request.urlopen(request, timeout=15) as response: return json.load(response)
+def get(url, headers=None):
+    # retry/backoff على 429 و5xx — المزوّدين كيحيدو الـIP مؤقتاً
+    h = {'User-Agent':UA, 'Accept':'application/json'}
+    if headers: h.update(headers)
+    last = None
+    for attempt in range(4):
+        try:
+            request = urllib.request.Request(url, headers=h)
+            with urllib.request.urlopen(request, timeout=15) as response: return json.load(response)
+        except Exception as e:
+            last = e
+            code = getattr(e, 'code', None)
+            if attempt < 3 and (code in (429, 500, 502, 503, 504) or code is None):
+                time.sleep([3, 8, 15][attempt]); continue
+            raise
+    raise last
 
 def pixabay(name, query, kind):
     key=os.environ.get('PIXABAY_API_KEY')
-    if not key: raise ValueError('PIXABAY_API_KEY missing')
+    if not key: return
     cache=Path(os.environ.get('PHOTO_CACHE_DIR', '/tmp/korova-photo-cache'))
     cache.mkdir(parents=True,exist_ok=True)
     q=query
@@ -44,18 +57,66 @@ def pixabay(name, query, kind):
             yield (img.get('largeImageURL') or img.get('webformatURL'),img.get('pageURL'),'Pixabay',caption)
 
 def commons(name, query, kind):
-    args={'action':'query','generator':'search','gsrsearch':query,'gsrnamespace':'6','gsrlimit':'20','prop':'imageinfo','iiprop':'url|extmetadata','format':'json'}
-    data=get('https://commons.wikimedia.org/w/api.php?'+urllib.parse.urlencode(args))
-    for page in data.get('query',{}).get('pages',{}).values():
-        info=(page.get('imageinfo') or [{}])[0]; meta=info.get('extmetadata',{})
-        caption=page.get('title','')+' '+meta.get('ImageDescription',{}).get('value','')
-        if valid(name, caption, kind): yield (info.get('url'),info.get('descriptionurl'),'Wikimedia Commons',caption)
+    # حتى 3 صيغ بحث — ملفات المشاهير كاينة فالكومونز بأسماء مختلفة
+    for q in dict.fromkeys([query, name + ' football', name]):
+        args={'action':'query','generator':'search','gsrsearch':q,'gsrnamespace':'6','gsrlimit':'40','prop':'imageinfo','iiprop':'url|extmetadata','format':'json'}
+        try: data=get('https://commons.wikimedia.org/w/api.php?'+urllib.parse.urlencode(args))
+        except Exception: continue
+        for page in data.get('query',{}).get('pages',{}).values():
+            info=(page.get('imageinfo') or [{}])[0]; meta=info.get('extmetadata',{})
+            caption=page.get('title','')+' '+meta.get('ImageDescription',{}).get('value','')
+            if valid(name, caption, kind): yield (info.get('url'),info.get('descriptionurl'),'Wikimedia Commons',caption)
 
 def openverse(name, query, kind):
-    data=get('https://api.openverse.org/v1/images/?'+urllib.parse.urlencode({'q':query,'page_size':20}))
+    try: data=get('https://api.openverse.org/v1/images/?'+urllib.parse.urlencode({'q':query,'page_size':50}))
+    except Exception: return
     for img in data.get('results',[]):
         caption=(img.get('title') or '')+' '+(img.get('description') or '')
         if valid(name, caption, kind): yield (img.get('url'),img.get('foreign_landing_url'),'Openverse',caption)
+
+def pexels(name, query, kind):
+    key=os.environ.get('PEXELS_API_KEY')
+    if not key: return
+    data=get('https://api.pexels.com/v1/search?'+urllib.parse.urlencode({'query':query,'per_page':30}), headers={'Authorization':key})
+    for img in data.get('photos',[]):
+        caption=(img.get('alt') or '')+' pexels'
+        if valid(name, caption, kind):
+            src=img.get('src') or {}
+            yield (src.get('large2x') or src.get('large') or src.get('original'), img.get('url'), 'Pexels', caption)
+
+def unsplash(name, query, kind):
+    key=os.environ.get('UNSPLASH_API_KEY')
+    if not key: return
+    data=get('https://api.unsplash.com/search/photos?'+urllib.parse.urlencode({'query':query,'per_page':30}), headers={'Authorization':'Client-ID '+key})
+    for img in data.get('results',[]):
+        caption=(img.get('alt_description') or img.get('description') or '')+' unsplash'
+        if valid(name, caption, kind):
+            urls=img.get('urls') or {}
+            yield (urls.get('full') or urls.get('regular'), (img.get('links') or {}).get('html'), 'Unsplash', caption)
+
+def thesportsdb(name, query, kind):
+    # لاعبين/فرق/ملعب — بدون مفتاح (TheSportsDB free tier)
+    q=urllib.parse.quote(name)
+    try: data=get('https://www.thesportsdb.com/api/v1/json/3/searchplayers.php?p='+q)
+    except Exception: data=None
+    for p in (data or {}).get('players') or []:
+        if str(p.get('strSport') or '').lower() not in ('soccer','football'): continue
+        caption=' '.join([str(p.get('strPlayer') or ''), str(p.get('strTeam') or ''), 'soccer football', str(p.get('strDescriptionEN') or '')[:200]])
+        if valid(name, caption, kind):
+            for u in (p.get('strCutout'), p.get('strRender'), p.get('strThumb'), p.get('strBanner')):
+                if u:
+                    yield (u, 'https://www.thesportsdb.com/', 'TheSportsDB', caption); break
+    try: data=get('https://www.thesportsdb.com/api/v1/json/3/searchteams.php?t='+q)
+    except Exception: data=None
+    for t in (data or {}).get('teams') or []:
+        caption=' '.join([str(t.get('strTeam') or ''), str(t.get('strStadium') or ''), 'stadium soccer football'])
+        if valid(name, caption, kind):
+            for u in (t.get('strStadiumThumb'), t.get('strThumb'), t.get('strBadge'), t.get('strBanner')):
+                if u:
+                    yield (u, 'https://www.thesportsdb.com/', 'TheSportsDB', caption); break
+
+# 6 مصادر — الأحرار أولاً ثم TheSportsDB ثم صورة محايدة أخيرة
+PROVIDERS = (pixabay, commons, openverse, pexels, unsplash, thesportsdb)
 
 def save_image(url, dest):
     if not url or urllib.parse.urlparse(url).scheme != 'https': raise ValueError('HTTPS required')
@@ -66,7 +127,14 @@ def save_image(url, dest):
     if len(data)>12000000: raise ValueError('image too large')
     Image.MAX_IMAGE_PIXELS=40000000
     with Image.open(BytesIO(data)) as im:
-        im=ImageOps.exif_transpose(im).convert('RGB')
+        im=ImageOps.exif_transpose(im)
+        if im.mode in ('RGBA','LA','P'):
+            im=im.convert('RGBA')
+            bg=Image.new('RGB', im.size, (255,255,255))
+            bg.paste(im, mask=im.split()[-1])
+            im=bg
+        else:
+            im=im.convert('RGB')
         if min(im.size)<300: raise ValueError('image too small')
         im.save(dest,'JPEG',quality=90)
 
@@ -81,7 +149,7 @@ def main():
         kind=card.get('photoKind','celebration')
         query=card.get('photoSearch') or name+' goal celebration'
         selected=None
-        for provider in (pixabay,commons,openverse):
+        for provider in PROVIDERS:
             try:
                 for url,source,provider_name,caption in provider(name,query,kind):
                     if not url or url in used: continue
@@ -91,7 +159,23 @@ def main():
                     except Exception as exc: print('Image skipped:',exc,flush=True)
             except Exception as exc: print(provider.__name__,exc,flush=True)
             if selected: break
-        if not selected: errors.append(f'{name}: no matching celebration photo'); continue
+        if not selected:
+            # أخير أخير: صورة محايدة من مزوّد حرّ (ملعب/كرة) مُتحقَّق منها — «ما يحبسش أبداً»
+            fb = card.get('photoFallback') or {'name':'stadium','query':'football stadium night','kind':'stadium'}
+            for provider in PROVIDERS:
+                try:
+                    for url,source,provider_name,caption in provider(fb.get('name','stadium'), fb.get('query','football stadium night'), fb.get('kind','stadium')):
+                        if not url or url in used: continue
+                        try:
+                            dest=tmp/f'player-{i}.jpg'; save_image(url,dest)
+                            selected=(source,provider_name,caption); break
+                        except Exception as exc: print('Image skipped:',exc,flush=True)
+                except Exception as exc: print(provider.__name__,exc,flush=True)
+                if selected: break
+            if selected:
+                card['photoFallbackUsed']=True
+                print(f'{name}: fallback neutral photo ({selected[1]})',flush=True)
+        if not selected: errors.append(f'{name}: no matching {kind} photo'); continue
         used.add(url)
         card.update(photo=str(dest.resolve()),photoKind=kind,photoSource=selected[0],photoCaption=selected[2],focus=0.3)
         print(name,selected[1],selected[0],flush=True)
