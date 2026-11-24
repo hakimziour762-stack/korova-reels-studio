@@ -87,7 +87,7 @@ jobs:
         if: github.event_name == 'schedule' || inputs.mode == 'publish'
         run: |
           set -euo pipefail
-          for p in scripts/publish-records.mjs publish/publish-records.mjs records-preview/publish/publish-records.mjs; do
-            if [ -f "$p" ]; then echo "Using $p"; exec node "$p"; fi
-          done
-          echo "::error::publish-records.mjs غير موجود في المستودع"; exit 1
+          p=$(find . -maxdepth 3 -name 'publish-records.mjs' -not -path './node_modules/*' | sort | head -1)
+          if [ -z "$p" ]; then echo "::error::publish-records.mjs غير موجود في المستودع"; exit 1; fi
+          echo "Using $p"
+          exec node "$p"
