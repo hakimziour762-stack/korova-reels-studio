@@ -3,7 +3,7 @@ name: KOROVA Records — ريلز الأرقام تلقائي (Render & Publish)
 # النشر التلقائي الكامل لريلز الأرقام:
 #   1) يبني الفيديو (records-preview/render.sh → 1080×1920 H.264+AAC)
 #   2) ينشره fail-closed (scripts/publish-records.mjs → S3 lock ذرّي → جسر النشر)
-# التفعيل: ضع var اسمه RECORDS_AUTO_ENABLED=1 (أو KOROVA_RECORDS_LIVE=1) في إعدادات المستودع.
+# الجولة خدّامة افتراضياً (ما توقفش). باش تسكتها صراحة: var RECORDS_AUTO_ENABLED=0.
 # الجدولة الافتراضية: مرة في اليوم 12:25 بتوقيت الجزائر — عدّل cron كما تحب.
 
 on:
@@ -12,13 +12,14 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'preview = render only (no publish); publish = render + publish live'
+        description: 'preview = render only; publish = render + publish live; recover = clear dated lock + publish again (safe vs double-post)'
         required: true
         default: preview
         type: choice
         options:
           - preview
           - publish
+          - recover
 
 permissions:
   contents: read
@@ -29,7 +30,7 @@ concurrency:
 
 jobs:
   records:
-    if: github.event_name != 'schedule' || vars.RECORDS_AUTO_ENABLED == '1' || vars.KOROVA_RECORDS_LIVE == '1'
+    if: github.event_name != 'schedule' || vars.RECORDS_AUTO_ENABLED != '0'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -83,8 +84,12 @@ jobs:
       - name: Install publish dependencies (@aws-sdk/client-s3)
         run: npm install --omit=dev --prefix worker
 
+      - name: Recover — clear the dated lock (mode=recover only)
+        if: inputs.mode == 'recover'
+        run: node scripts/records-unlock.mjs
+
       - name: Publish to Facebook + Instagram (fail-closed, atomic lock)
-        if: github.event_name == 'schedule' || inputs.mode == 'publish'
+        if: github.event_name == 'schedule' || inputs.mode == 'publish' || inputs.mode == 'recover'
         run: |
           set -euo pipefail
           p=$(find . -maxdepth 3 -name 'publish-records.mjs' -not -path './node_modules/*' | sort | head -1)
