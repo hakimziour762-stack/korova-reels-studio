@@ -86,13 +86,22 @@ jobs:
 
       - name: Recover — clear the dated lock (mode=recover only)
         if: inputs.mode == 'recover'
-        run: node scripts/records-unlock.mjs
+        run: |
+          set -euo pipefail
+          u=$(find . -maxdepth 3 -name 'records-unlock.mjs' -not -path './node_modules/*' | sort | head -1)
+          if [ -z "$u" ]; then echo "::error::records-unlock.mjs غير موجود في المستودع"; exit 1; fi
+          echo "Using $u"
+          node "$u"
 
       - name: Publish to Facebook + Instagram (fail-closed, atomic lock)
         if: github.event_name == 'schedule' || inputs.mode == 'publish' || inputs.mode == 'recover'
         run: |
           set -euo pipefail
-          p=$(find . -maxdepth 3 -name 'publish-records.mjs' -not -path './node_modules/*' | sort | head -1)
+          p=""
+          for c in $(find . -maxdepth 3 -name 'publish-records.mjs' -not -path './node_modules/*' | sort); do
+            if grep -q "preflightRecords" "$c"; then p="$c"; break; fi
+          done
+          if [ -z "$p" ]; then p=$(find . -maxdepth 3 -name 'publish-records.mjs' -not -path './node_modules/*' | sort | head -1); fi
           if [ -z "$p" ]; then echo "::error::publish-records.mjs غير موجود في المستودع"; exit 1; fi
           echo "Using $p"
           exec node "$p"
