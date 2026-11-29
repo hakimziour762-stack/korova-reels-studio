@@ -1,5 +1,25 @@
 // Independent KOROVA records bridge. No Meta tokens are stored here.
 // No automatic retry: a partial/uncertain response needs inspection.
+// فحص الإعداد فقط (dry_run) — لا فيديو ولا نشر. كيستعمل قبل القفل اليومي
+// باش الإعداد الناقص ما يحرقش القفل (يمكن إعادة المحاولة بعد التصليح).
+export async function preflightRecords() {
+  const base = String(process.env.REELS_WORKER_URL || '').trim();
+  const key = String(process.env.REELS_WORKER_KEY || '').trim();
+  if (!base || !key) throw new Error('Missing REELS_WORKER_URL or REELS_WORKER_KEY');
+  const target = new URL(base);
+  if (target.protocol !== 'https:' || target.username || target.password) {
+    throw new Error('Worker URL must be credential-free HTTPS');
+  }
+  target.searchParams.set('type', 'reel_bridge_publish');
+  const response = await fetch(target, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-Korova-Admin-Key': key },
+    body: JSON.stringify({ dry_run: true }),
+    signal: AbortSignal.timeout(30000),
+  });
+  return await response.json().catch(() => ({ success: false, error: 'preflight: bad JSON response ' + response.status }));
+}
+
 export async function publishRecords({ id, videoUrl, title, caption, sourceUrl, rightsNote }) {
   const base = String(process.env.REELS_WORKER_URL || '').trim();
   const key = String(process.env.REELS_WORKER_KEY || '').trim();
