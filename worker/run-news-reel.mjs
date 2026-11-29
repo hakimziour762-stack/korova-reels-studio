@@ -14,13 +14,14 @@ import { pickTopStory, cleanText } from "./news-priority.mjs";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const RENDER = path.join(ROOT, "scripts", "render_news_reel.py");
 const ICON = process.env.NEWS_REEL_ICON
-  || [path.join(ROOT, "assets", "news-reels", "korova-logo-on.png"), path.join(ROOT, "assets", "korova-logo-on.png")]
+  || [path.join(ROOT, "assets", "news-reels", "korova-logo-on.png"), path.join(ROOT, "korova-logo-on.png")]
     .find((file) => existsSync(file))
   || path.join(ROOT, "assets", "news-reels", "korova-logo-on.png");
 const STATE_PATH = process.env.NEWS_REEL_STATE_PATH
   || path.join(ROOT, "data", "news-reels-seen.json");
 const MAX_IMAGES = 3;
 const MAX_SEEN = 80;
+const MAX_PICK_ATTEMPTS = 8;
 
 function run(command, args) {
   return new Promise((resolve, reject) => {
@@ -193,22 +194,19 @@ async function renderReel(item, workDir) {
   }
   const out = path.join(workDir, "news-reel.mp4");
   /* ✂️ --body إجباري فـrender_news_reel.py ⇒ عمّرو دايمًا.
-     v2.2: ننظّفو النص (RTL marks + &nbsp;) قبل ما يمشي لـPango،
-     وإلا شكون: "Entity name nbsp is not known" ⇒ render كيطيح. */
+     v2.2: ننظّفو النص (RTL marks + nbsp) قبل ما يمشي لـPango. */
   const cleanBody = cleanText(item.body);
-if (!cleanBody) {
-  throw new Error("تفاصيل الخبر فارغة — لن يُنشر الريل");
-}
+  if (!cleanBody) {
+    throw new Error("تفاصيل الخبر فارغة — لن يُنشر الريل");
+  }
   const cleanTitle = cleanText(item.title).slice(0, 180) || "خبر من كوروفا";
   const buildArgs = (body) => {
     const args = [RENDER, "--title", cleanTitle, "--body", body || " ", "--icon", ICON, "--out", out];
     for (const image of images) args.push("--image", image);
     return args;
   };
-await run("python3", buildArgs(cleanBody));
-  /* 🎵 v2.3 — الموسيقى غير للفيسبوك.
-     إنستغرام كتزيد هي الموسيقى (IG_AUDIO_QUERY) فوق الصوت،
-     وإلا خلّينا fb-bed ⇒ تصير جوج موسيقى فوق بعضها. */
+  await run("python3", buildArgs(cleanBody));
+  /* 🎵 v2.3 — الموسيقى لفيسبوك (وإنستغرام يدعم Fallback إذا تعذّر Audio API في Cloudflare) */
   const wantBed = String(process.env.FB_MUSIC_BED || "1").trim() !== "0";
   if (!wantBed) {
     console.log("🎵 fb-bed مطفّي (FB_MUSIC_BED=0) — الموسيقى من إنستغرام برك");
@@ -247,14 +245,11 @@ await run("python3", buildArgs(cleanBody));
 
 /* ═══════════════ اختيار الخبر (v2.0) ═══════════════ */
 async function chooseNews(seen, force) {
-  /* 🔴 v2.4 — الافتراضي ولّى "rss".
-     قبل كان "auto" ⇒ البلوق كيتجرّب الأول ⇒ كيرجع نفس المقال القديم
-     (post-8503234427133119462) كل مرة. البلوق غير إلا NEWS_PICK=blog. */
+  /* 🔴 v2.4 — الافتراضي ولّى "rss". */
   const mode = String(process.env.NEWS_PICK || "rss").toLowerCase();   // rss (افتراضي) | blog | auto
   const seenIds = force ? [] : [...seen];
 
   if (mode === "blog" || mode === "auto") {
-    // المسار القديم (البلوق) — نجرّبوه، وإلا ما لقاش جديد كندوزو للـRSS
     try {
       const news = await fetchLatestNews(8);
       const blogItem = force ? news[0] : news.find((row) => row.id && !seen.has(String(row.id)));
@@ -265,7 +260,6 @@ async function chooseNews(seen, force) {
       console.log("ℹ️ البلوق ما عندو مقال جديد — كندوزو لمصادر RSS");
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      // XML = المصدر رجع RSS ماشي JSON — عادي، ماشي عطب
       if (/Unexpected token '?</.test(message) || /not valid JSON/i.test(message)) {
         console.log("ℹ️ مصدر البلوق رجع XML/RSS ماشي JSON — كندوزو لمصادر RSS");
       } else {
@@ -274,7 +268,6 @@ async function chooseNews(seen, force) {
     }
   }
 
-  // 🆕 المسار الجديد: RSS + أولوية + ضمان صورة
   const pick = await pickTopStory({ seenIds });
 
   if (!pick || pick.noPick) {
@@ -291,14 +284,13 @@ async function chooseNews(seen, force) {
     feed_errors: pick.feedErrors,
   }, null, 2));
 
-  /* 🛡️ حماية أخيرة: إلا كان الرابط ولا العنوان سبق تنشر ⇒ ما نعاودوهش */
   if (!force && pick.url && seen.has(String(pick.url))) {
     console.log("::warning::الخبر المختار سبق تنشر — ما نعاودوهش");
     return null;
   }
 
   return {
-    id: pick.url || pick.title,           // ⚠️ الديدوب = الرابط (ماشي post-…)
+    id: pick.url || pick.title,
     title: cleanText(pick.title),
     body: cleanText(pick.summary),
     images: pick.images || [],
@@ -307,18 +299,21 @@ async function chooseNews(seen, force) {
     tier: pick.tier,
   };
 }
+
 function validateNewsDetails(item) {
   const title = String(item.title || "").trim();
-  const body = String(item.body || "").replace(/\s+/g, " ").trim();
+  const body = String(item.body || "")
+    .replace(/\s*\bThe post\b[\s\S]*\bappeared first on\b[\s\S]*$/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
 
   if (!title || !body) return "العنوان أو التفاصيل فارغة";
 
-  // ملخصات RSS التي تشير إلى أن النص مبتور.
-  if (/\[\s*(?:\.{2,}|…)\s*\]|…|\.{3,}/.test(body)) {
+  // رفض النص فقط إذا كان مقطوعاً في نهايته (وليس لمجرد وجود ... وسط الجملة)
+  if (/(?:\[\s*(?:\.{2,}|…)\s*\]|\.{3,}|…)\s*$/.test(body)) {
     return "تفاصيل الخبر مقطوعة";
   }
 
-  // توقيع شائع يضيفه WordPress إلى نهاية الملخص.
   if (/\bthe post\b[\s\S]*\bappeared first on\b/i.test(body)
       || /\bappeared first on\b/i.test(body)) {
     return "التفاصيل تحتوي على توقيع المصدر";
@@ -326,48 +321,72 @@ function validateNewsDetails(item) {
 
   if (body.length < 120) return "التفاصيل قصيرة جداً";
 
-  // منع نص ينتهي في وسط جملة.
   if (!/[.!?؟。]["'»”)]*$/.test(body)) {
     return "التفاصيل لا تنتهي بجملة مكتملة";
   }
 
+  item.body = body;
   return "";
 }
+
 async function main() {
   const once = process.env.WORKER_ONCE !== "0";
   const publish = process.env.AUTO_PUBLISH === "1";
   const force = process.env.FORCE_NEWS_REEL === "1";
   const seen = await loadSeen();
+  const attemptSeen = new Set(force ? [] : seen);
 
-  const item = await chooseNews(seen, force);
-  if (!item) {
-    console.log(JSON.stringify({ skipped: true, reason: "no unseen news", seen: seen.size, force }, null, 2));
-    if (force || process.env.GITHUB_EVENT_NAME === "workflow_dispatch") {
-      console.log("::warning::ما كاش خبر جديد. زيد مقال أخبار، ولا جرّب Run مع force.");
-    }
-    return;   // ✅ exit 0 — ما نخليوهش يفشل بلا داعي
-  }
-  const detailProblem = validateNewsDetails(item);
-  if (detailProblem) {
-    console.log(JSON.stringify({
-      skipped: true,
-      reason: detailProblem,
-      title: item.title,
-      source: item.source || "blog",
-      link: item.link || "",
-    }, null, 2));
-    console.log("::warning::توقف النشر: تفاصيل الخبر غير صالحة للريل.");
-    return;
-  }
+  let item = null;
+  let videoPath = null;
   const workDir = await mkdtemp(path.join(os.tmpdir(), "korova-news-"));
   await mkdir(workDir, { recursive: true });
   try {
-    const videoPath = await renderReel(item, workDir);
-    if (!videoPath) {
-      console.log(JSON.stringify({ skipped: true, reason: "picked story has no image", title: item.title }, null, 2));
-      console.log("::warning::الخبر المختار بلا صورة — دوزنا ليه. (الـpicker خاصو يجيب واحد بصورة)");
+    for (let attempt = 0; attempt < MAX_PICK_ATTEMPTS; attempt++) {
+      const candidate = await chooseNews(attemptSeen, force && attempt === 0);
+      if (!candidate) break;
+      const candId = String(candidate.id || candidate.title || `cand-${attempt}`);
+
+      const detailProblem = validateNewsDetails(candidate);
+      if (detailProblem) {
+        console.log(JSON.stringify({
+          skipped_candidate: true,
+          attempt: attempt + 1,
+          reason: detailProblem,
+          title: candidate.title,
+          source: candidate.source || "blog",
+          link: candidate.link || "",
+        }, null, 2));
+        attemptSeen.add(candId);
+        continue;
+      }
+
+      const subDir = path.join(workDir, `try-${attempt}`);
+      await mkdir(subDir, { recursive: true });
+      const rendered = await renderReel(candidate, subDir);
+      if (!rendered) {
+        console.log(JSON.stringify({
+          skipped_candidate: true,
+          attempt: attempt + 1,
+          reason: "picked story has no downloadable image",
+          title: candidate.title,
+        }, null, 2));
+        attemptSeen.add(candId);
+        continue;
+      }
+
+      item = candidate;
+      videoPath = rendered;
+      break;
+    }
+
+    if (!item || !videoPath) {
+      console.log(JSON.stringify({ skipped: true, reason: "no valid unseen news with image", seen: seen.size, force }, null, 2));
+      if (force || process.env.GITHUB_EVENT_NAME === "workflow_dispatch") {
+        console.log("::warning::ما لقيناش خبر جديد كامل التفاصيل وبصورة. زيد مقال أخبار، ولا جرّب مرة ثانية.");
+      }
       return;
     }
+
     const posterPath = videoPath.replace(/\.mp4$/i, ".jpg");
     const localVideo = path.join(ROOT, "news-reel.mp4");
     const localPoster = path.join(ROOT, "news-reel.jpg");
@@ -389,18 +408,21 @@ async function main() {
       return;
     }
 
-    /* 🔑 publishId فريد لكل خبر — وإلا الـWorker كيشوفو "deduplicated" ويرجع
-       نفس الريل القديم (hada li wqa: external_id 2011625439505809). */
+    /* 🔑 publishId فريد لكل خبر */
     const publishId = `${String(item.id).slice(0, 60)}-${Date.now().toString(36)}`;
     const stored = await uploadNewsReel(publishId, localVideo, existsSync(localPoster) ? localPoster : null);
     const caption = newsCaption(item);
     const useBridge = !!(process.env.REELS_WORKER_URL && process.env.REELS_WORKER_KEY);
     let published;
     if (useBridge) {
-      /* 🆕 v2.5 — إنستغرام كيعالج الفيديو (IN_PROGRESS) ⇒ ماشي فشل.
-         كيتعاود النداء مرتين بعد 30 و60 ثانية، وإلا بقى pending كنسجّلوه
-         ::warning:: و exit 0 — الـWorker كيكمّل المعالجة وحدو. */
       published = await publishWithIgRetry(item, stored.videoUrl, caption, publishId);
+      const fbOk = !!(published && published.facebook && published.facebook.success);
+      const igOk = !!(published && published.instagram && (published.instagram.success || published.instagram.skipped));
+      if (published && published.success !== true && !fbOk && !igOk) {
+        const fbErr = published?.facebook?.error || "FB failed";
+        const igErr = published?.instagram?.error || "IG failed";
+        throw new Error(`Cloudflare bridge failed — FB: ${fbErr} | IG: ${igErr}`);
+      }
     } else {
       const facebook = await publishFacebookReel(caption, stored.videoUrl);
       let instagram = null;
@@ -415,9 +437,10 @@ async function main() {
     }
     if (published && (published.deduplicated === true
         || (published.facebook && published.facebook.duplicate === true && published.facebook.success !== true))) {
-      /* الـWorker شافو مكرر ⇒ ما تنشر والو. ما نسجّلوهش كـ"تم". */
-      console.log("::error::الـWorker رجع «مكرر» — الريل ما تنشرش. next run غادي يجيب خبر آخر.");
-      process.exit(0);
+      seen.add(String(item.id));
+      await saveSeen(seen);
+      console.log("::warning::الـWorker رجع «مكرر» — سجّلناه فـseen باش التشغيل الجاي يجيب خبر آخر.");
+      return;
     }
     seen.add(String(item.id));
     await saveSeen(seen);
