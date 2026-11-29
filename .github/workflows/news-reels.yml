@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      AUTO_PUBLISH: ${{ (github.event_name == 'workflow_dispatch' && github.event.inputs.force == 'true' && '1') || vars.AUTO_PUBLISH }}
+      AUTO_PUBLISH: ${{ github.event.inputs.force == 'true' && '1' || vars.AUTO_PUBLISH }}
       FORCE_NEWS_REEL: ${{ github.event.inputs.force == 'true' && '1' || '0' }}
       WORKER_ONCE: "0"
       NEWS_FEED_URL: ${{ vars.NEWS_FEED_URL }}
@@ -104,4 +104,5 @@ jobs:
           path: |
             news-reel.mp4
             /tmp/korova-news-*/news-reel.mp4
+          retention-days: 1
           if-no-files-found: warn
