@@ -19,11 +19,11 @@ permissions:
 
 jobs:
   reel:
-    if: ${{ vars.NEWS_REELS_ENABLED == '1' }}
+    if: ${{ github.event_name == 'workflow_dispatch' || vars.NEWS_REELS_ENABLED == '1' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      AUTO_PUBLISH: ${{ vars.AUTO_PUBLISH }}
+      AUTO_PUBLISH: ${{ (github.event_name == 'workflow_dispatch' && github.event.inputs.force == 'true' && '1') || vars.AUTO_PUBLISH }}
       FORCE_NEWS_REEL: ${{ github.event.inputs.force == 'true' && '1' || '0' }}
       WORKER_ONCE: "0"
       NEWS_FEED_URL: ${{ vars.NEWS_FEED_URL }}
@@ -76,8 +76,10 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: data/news-reels-seen.json
-          key: news-reels-seen-v1
-          restore-keys: news-reels-seen-v1
+          key: news-reels-seen-v2-${{ github.run_id }}
+          restore-keys: |
+            news-reels-seen-v2-
+            news-reels-seen-v1
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
