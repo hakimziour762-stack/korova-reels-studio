@@ -1,17 +1,8 @@
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { readFile, stat } from 'node:fs/promises';
+import { uploadNewsReel } from '../worker/news-storage.mjs';
 import { publishRecords } from './records-bridge.mjs';
-
-// يستورد التخزين من أي مسار ممكن داخل المستودع (scripts/ أو publish/ أو records-preview/publish/).
-async function loadStorage_() {
-  const errs = [];
-  for (const c of ['../worker/news-storage.mjs', '../../worker/news-storage.mjs', '../news-storage.mjs']) {
-    try { return await import(new URL(c, import.meta.url)); } catch (e) { errs.push(c + ': ' + String((e && e.message) || e).slice(0, 120)); }
-  }
-  throw new Error('تعذر تحميل news-storage.mjs — ' + errs.join(' | '));
-}
-const { uploadNewsReel } = await loadStorage_();
 
 // This lock is fail-closed: no blind retry after uncertainty or partial publishing.
 const require = createRequire(path.resolve('worker/package.json'));
@@ -20,10 +11,10 @@ const need = n => { const x = (process.env[n] || '').trim(); if (!x) throw new E
 if (process.env.RECORDS_RIGHTS_CONFIRMED !== '1') throw new Error('Publishing disabled: RECORDS_RIGHTS_CONFIRMED is not 1');
 const note = need('RECORDS_RIGHTS_NOTE');
 const section = JSON.parse(await readFile('records-preview/work/section.json','utf8'));
-if (!['stadiums','quotes','tactics','scorers','assists','topics'].includes(section.id)) throw new Error('Invalid section');
+if (!['stadiums','quotes','tactics'].includes(section.id)) throw new Error('Invalid section');
 const video = 'records-preview/output/korova-preview.mp4';
 if ((await stat(video)).size < 10000) throw new Error('Empty or missing video');
-const id = `korova-records-v1-${section.id}-${String(section.date || '').slice(0, 10) || new Date().toISOString().slice(0, 10)}`;
+const id = `korova-records-v1-${section.id}`;
 const endpoint = new URL(need('AWS_ENDPOINT_URL_S3'));
 if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password) throw new Error('Unsafe S3 endpoint');
 const client = new S3Client({ region:need('AWS_REGION'), endpoint:endpoint.toString(), forcePathStyle:true,
