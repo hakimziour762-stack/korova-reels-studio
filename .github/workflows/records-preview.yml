@@ -43,4 +43,4 @@ jobs:
         with:
           name: korova-records-preview
           path: records-preview/output/korova-preview.mp4
-          retention-days: 7
+          retention-days: 1
