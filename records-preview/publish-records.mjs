@@ -36,13 +36,18 @@ const video = 'records-preview/output/korova-preview.mp4';
 if ((await stat(video)).size < 10000) throw new Error('Empty or missing video');
 
 let cardsHashInput = '';
-try { cardsHashInput = await readFile('records-preview/work/cards.json', 'utf8'); } catch {}
+let cards = [];
+try {
+  cardsHashInput = await readFile('records-preview/work/cards.json', 'utf8');
+  const parsed = JSON.parse(cardsHashInput);
+  if (Array.isArray(parsed)) cards = parsed;
+} catch {}
+
 const day = new Date().toISOString().slice(0, 10);
 const contentHash = createHash('sha256')
   .update(`${rawSectionId || sectionId}|${section.title || ''}|${cardsHashInput}`)
   .digest('hex')
   .slice(0, 10);
-// Unique per section + day + card content so new days/renders are never permanently locked after v1.
 const id = `korova-records-${sectionId}-${day}-${contentHash}`;
 
 const endpoint = new URL(need('AWS_ENDPOINT_URL_S3'));
@@ -80,17 +85,48 @@ let stored;
 try {
   stored = await uploadNewsReel(id, video, null);
 } catch (err) {
-  // Nothing reached Meta yet if S3 video upload failed — release the lock so retry can succeed.
   await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: lockKey })).catch(() => {});
   throw err;
 }
 
 const sourceUrl = String(section.sourceUrl || process.env.PUBLIC_BASE_URL || 'https://korovasa.blogspot.com').trim();
-const caption = `${section.title}\n\nالمصدر: ${sourceUrl}\n\n@korova`;
+const title = String(section.title).trim();
+
+// بناء وصف مختصر ومفهوم من البطاقات مع الحرص على عدم تكرار العنوان حرفياً داخل caption
+// لأن buildReelCaption في korova fb.txt تحذف النص الإضافي إذا احتوى العنوان نفسه.
+const badges = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣'];
+const summaryLines = cards.slice(0, 5).map((c, idx) => {
+  const num = String(c?.n || '').trim();
+  const unit = String(c?.unit || '').trim();
+  const name = String(c?.name || '').trim();
+  const place = String(c?.place || '').trim();
+  const head = [name, [num, unit].filter(Boolean).join(' ')].filter(Boolean).join(': ');
+  return `${badges[idx] || '•'} ${head}${place ? ` (${place})` : ''}`;
+}).filter(Boolean);
+
+const srcHost = (() => {
+  try { return new URL(sourceUrl).hostname.replace(/^www\./, ''); } catch { return sourceUrl; }
+})();
+const footer = `👇 شكون الرقم اللي صدمك أكثر؟ اكتب رأيك في التعليقات!\n\n📌 المصدر: ${srcHost}`;
+const budget = Math.max(0, 480 - footer.length - 40);
+let keptLines = [];
+let used = 0;
+for (const line of summaryLines) {
+  if (used + line.length + 1 > budget) break;
+  keptLines.push(line);
+  used += line.length + 1;
+}
+const captionParts = [];
+if (keptLines.length) {
+  captionParts.push('أبرز الأرقام الموثّقة في هذا المقطع:\n' + keptLines.join('\n'));
+}
+captionParts.push(footer);
+const caption = captionParts.join('\n\n').slice(0, 480);
+
 const result = await publishRecords({
   id,
   videoUrl: stored.videoUrl,
-  title: section.title,
+  title,
   caption,
   sourceUrl,
   rightsNote: note,
