@@ -12,7 +12,7 @@ on:
       publish:
         description: 'Publish after review of rights'
         type: boolean
-        default: false
+        default: true
 permissions:
   contents: read
 concurrency:
@@ -37,6 +37,10 @@ jobs:
       PUBLIC_BASE_URL: ${{ vars.PUBLIC_BASE_URL }}
       AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      PRIVATE_ASSETS_BUCKET: ${{ secrets.PRIVATE_ASSETS_BUCKET || vars.PRIVATE_ASSETS_BUCKET }}
+      PRIVATE_ASSETS_KEY_ID: ${{ secrets.PRIVATE_ASSETS_KEY_ID }}
+      PRIVATE_ASSETS_SECRET: ${{ secrets.PRIVATE_ASSETS_SECRET }}
+      PRIVATE_AUDIO_DIR: /tmp/korova-private-audio
       SELECTED: ${{ inputs.section }}
     steps:
       - uses: actions/checkout@v4
@@ -52,6 +56,8 @@ jobs:
           python3 -m pip install --break-system-packages 'Pillow>=10,<12' 'numpy>=1.26,<3'
           npm ci --prefix worker --no-audit --no-fund
           npm install @aws-sdk/client-s3 --no-save --no-audit --no-fund
+      - name: Fetch private audio from R2
+        run: node scripts/fetch-private-assets.mjs --target=records
       - name: Choose section
         run: |
           if [ -n "$SELECTED" ]; then
@@ -81,8 +87,9 @@ jobs:
           if [ -f "$out" ]; then
             has_audio=$(ffprobe -v error -select_streams a -show_entries stream=index -of csv=p=0 "$out" || true)
             if [ -z "$has_audio" ]; then
+              audio_dir="${PRIVATE_AUDIO_DIR:-/tmp/korova-private-audio}"
               bed=""
-              for c in assets/music/fb-bed.mp3 assets/music/fb-bed.mp3.mp3 assets/music/fb-bed.m4a assets/music/fb-bed.wav; do
+              for c in "$audio_dir/fb-bed.mp3" "$audio_dir/fb-bed.mp3.mp3" "$audio_dir/fb-bed.m4a" "$audio_dir/fb-bed.wav" assets/music/fb-bed.mp3 assets/music/fb-bed.mp3.mp3 assets/music/fb-bed.m4a assets/music/fb-bed.wav; do
                 if [ -f "$c" ] && [ "$(wc -c < "$c")" -ge 8000 ] && ! grep -a -F "git-lfs.github.com" "$c" >/dev/null 2>&1; then
                   bed="$c"; break
                 fi
@@ -96,6 +103,9 @@ jobs:
               mv "$tmp" "$out"
             fi
           fi
+      - name: Clean private temp audio
+        if: always()
+        run: rm -rf "${PRIVATE_AUDIO_DIR:-/tmp/korova-private-audio}"
       - name: Save preview
         uses: actions/upload-artifact@v4
         with:
