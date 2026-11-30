@@ -38,19 +38,25 @@ async function hasAnyLocal(candidates) {
 }
 
 function makeClient() {
-  const rawEndpoint = (process.env.AWS_ENDPOINT_URL_S3 || "").trim();
-  if (!rawEndpoint) throw new Error("Missing AWS_ENDPOINT_URL_S3 variable/secret");
+  const customEndpoint = (process.env.PRIVATE_ASSETS_ENDPOINT || "").trim();
+  const rawEndpoint = customEndpoint || (process.env.AWS_ENDPOINT_URL_S3 || "").trim();
+  if (!rawEndpoint) throw new Error("Missing PRIVATE_ASSETS_ENDPOINT (or AWS_ENDPOINT_URL_S3)");
   const endpoint = new URL(rawEndpoint);
   if (endpoint.protocol !== "https:" || endpoint.username || endpoint.password) {
-    throw new Error("AWS_ENDPOINT_URL_S3 must be a credential-free HTTPS endpoint");
+    throw new Error("PRIVATE_ASSETS_ENDPOINT must be a credential-free HTTPS endpoint");
   }
   const accessKeyId = (process.env.PRIVATE_ASSETS_KEY_ID || process.env.AWS_ACCESS_KEY_ID || "").trim();
   const secretAccessKey = (process.env.PRIVATE_ASSETS_SECRET || process.env.AWS_SECRET_ACCESS_KEY || "").trim();
   if (!accessKeyId || !secretAccessKey) {
     throw new Error("Missing R2 credentials (PRIVATE_ASSETS_KEY_ID/SECRET or AWS_ACCESS_KEY_ID/SECRET)");
   }
+  const region = (
+    process.env.PRIVATE_ASSETS_REGION ||
+    (customEndpoint ? "auto" : process.env.AWS_REGION) ||
+    "auto"
+  ).trim();
   return new S3Client({
-    region: (process.env.AWS_REGION || "auto").trim() || "auto",
+    region,
     endpoint: endpoint.toString(),
     forcePathStyle: true,
     credentials: { accessKeyId, secretAccessKey },
@@ -79,12 +85,17 @@ async function fetchFirstMatch(client, bucket, keys, destBasenameOverride = null
     } catch (err) {
       const status = err?.$metadata?.httpStatusCode;
       const code = String(err?.name || err?.Code || "");
+      if (code === "NoSuchBucket") {
+        throw new Error(
+          "Private R2 bucket not found on the configured endpoint — set PRIVATE_ASSETS_ENDPOINT to your Cloudflare R2 S3 endpoint (https://<ACCOUNT_ID>.r2.cloudflarestorage.com)."
+        );
+      }
       if (status === 404 || code === "NoSuchKey" || code === "NotFound") {
         continue;
       }
       if (status === 403 || code === "AccessDenied") {
         throw new Error(
-          "R2 access denied (403) reading private audio bucket — verify PRIVATE_ASSETS_KEY_ID/SECRET (or AWS_ACCESS_KEY_ID/SECRET) has Object Read permission on the private bucket."
+          "R2 access denied (403) reading private audio bucket — verify PRIVATE_ASSETS_KEY_ID/SECRET has Object Read permission on the private R2 bucket."
         );
       }
       throw new Error(`Failed reading private audio from R2 (${code || status || "error"}): ${err?.message || "unknown"}`);
