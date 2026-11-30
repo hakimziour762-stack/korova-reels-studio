@@ -14,15 +14,31 @@ jobs:
     env:
       PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
       PHOTO_CACHE_DIR: /tmp/korova-photo-cache
+      AWS_ENDPOINT_URL_S3: ${{ vars.AWS_ENDPOINT_URL_S3 }}
+      AWS_REGION: ${{ vars.AWS_REGION || 'auto' }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      PRIVATE_ASSETS_BUCKET: ${{ secrets.PRIVATE_ASSETS_BUCKET || vars.PRIVATE_ASSETS_BUCKET }}
+      PRIVATE_ASSETS_KEY_ID: ${{ secrets.PRIVATE_ASSETS_KEY_ID }}
+      PRIVATE_ASSETS_SECRET: ${{ secrets.PRIVATE_ASSETS_SECRET }}
+      PRIVATE_AUDIO_DIR: /tmp/korova-private-audio
 
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
 
       - name: Install dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core fonts-noto-core libfribidi0 libraqm0
           python3 -m pip install --break-system-packages 'Pillow>=10,<12' 'numpy>=1.26,<3'
+          npm install @aws-sdk/client-s3 --no-save --no-audit --no-fund
+
+      - name: Fetch private audio from R2
+        run: node scripts/fetch-private-assets.mjs --target=records
 
       - name: Date for photo cache
         id: date
@@ -38,6 +54,10 @@ jobs:
 
       - name: Render preview only
         run: bash records-preview/render.sh
+
+      - name: Clean private temp audio
+        if: always()
+        run: rm -rf "${PRIVATE_AUDIO_DIR:-/tmp/korova-private-audio}"
 
       - uses: actions/upload-artifact@v4
         with:
