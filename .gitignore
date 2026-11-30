@@ -7,3 +7,9 @@ data/
 .DS_Store
 coverage/
 *.tsbuildinfo
+
+# Private audio files live in private Cloudflare R2 bucket, never in public git
+assets/music/*.mp3
+assets/music/*.m4a
+assets/music/*.wav
+records-preview/work/ref-music.*
