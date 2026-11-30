@@ -43,22 +43,32 @@ jobs:
       PUBLIC_BASE_URL: ${{ vars.PUBLIC_BASE_URL }}
       AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      PRIVATE_ASSETS_BUCKET: ${{ secrets.PRIVATE_ASSETS_BUCKET || vars.PRIVATE_ASSETS_BUCKET }}
+      PRIVATE_ASSETS_KEY_ID: ${{ secrets.PRIVATE_ASSETS_KEY_ID }}
+      PRIVATE_ASSETS_SECRET: ${{ secrets.PRIVATE_ASSETS_SECRET }}
+      PRIVATE_AUDIO_DIR: /tmp/korova-private-audio
       REELS_WORKER_URL: ${{ vars.REELS_WORKER_URL }}
       REELS_WORKER_KEY: ${{ secrets.REELS_WORKER_KEY }}
     steps:
       - uses: actions/checkout@v4
         with:
           lfs: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: AWS SDK
+        run: npm install @aws-sdk/client-s3 --no-save --no-audit --no-fund
+      - name: Fetch private audio from R2
+        run: node scripts/fetch-private-assets.mjs --target=news
       - name: Check licensed bed
         run: |
-          mkdir -p assets/music
-          ls -la assets/music || true
+          audio_dir="${PRIVATE_AUDIO_DIR:-/tmp/korova-private-audio}"
           f=""
-          for c in assets/music/fb-bed.mp3 assets/music/fb-bed.mp3.mp3 assets/music/fb-bed.m4a assets/music/fb-bed.wav; do
+          for c in "$audio_dir/fb-bed.mp3" "$audio_dir/fb-bed.mp3.mp3" "$audio_dir/fb-bed.m4a" "$audio_dir/fb-bed.wav" assets/music/fb-bed.mp3 assets/music/fb-bed.mp3.mp3 assets/music/fb-bed.m4a assets/music/fb-bed.wav; do
             if [ -f "$c" ]; then f="$c"; break; fi
           done
           if [ -z "$f" ]; then
-            echo "ما كاش assets/music/fb-bed.mp3"
+            echo "ما كاش fb-bed.mp3 لا في R2 الخاص ولا في assets/music/"
             exit 1
           fi
           sz=$(wc -c < "$f")
@@ -70,7 +80,7 @@ jobs:
             exit 1
           fi
           if [ "$sz" -lt 8000 ]; then
-            echo "الملف صغير بزاف ($sz بايت) — Upload MP3 حقيقي من الكمبيوتر"
+            echo "الملف صغير بزاف ($sz بايت) — Upload MP3 حقيقي"
             exit 1
           fi
       - uses: actions/cache@v4
@@ -80,11 +90,6 @@ jobs:
           restore-keys: |
             news-reels-seen-v2-
             news-reels-seen-v1
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-      - name: AWS SDK
-        run: npm install @aws-sdk/client-s3 --no-save --no-audit --no-fund
       - name: FFmpeg, ImageMagick, Arabic fonts
         run: |
           sudo apt-get update
@@ -96,6 +101,9 @@ jobs:
           fc-cache -f
       - name: Render (and publish Facebook if AUTO_PUBLISH=1)
         run: node worker/run-news-reel.mjs
+      - name: Clean private temp audio
+        if: always()
+        run: rm -rf "${PRIVATE_AUDIO_DIR:-/tmp/korova-private-audio}"
       - name: Upload preview
         if: always()
         uses: actions/upload-artifact@v4
