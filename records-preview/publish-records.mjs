@@ -15,7 +15,23 @@ if (!['1', 'true', 'yes'].includes(rightsFlag)) {
 }
 const note = need('RECORDS_RIGHTS_NOTE');
 const section = JSON.parse(await readFile('records-preview/work/section.json', 'utf8'));
-if (!['stadiums', 'quotes', 'tactics'].includes(section.id)) throw new Error('Invalid section');
+if (!section || typeof section !== 'object' || !String(section.title || '').trim()) {
+  throw new Error(`Invalid section.json: missing title (${JSON.stringify(section).slice(0, 200)})`);
+}
+const rawSectionId = String(
+  section.id ?? section.section ?? section.slug ?? section.key ?? section.topic ?? process.env.RECORDS_SECTION ?? ''
+).trim().toLowerCase();
+let sectionId = rawSectionId.replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
+if (!sectionId) {
+  sectionId = String(process.env.RECORDS_SECTION || 'records')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'records';
+}
+sectionId = sectionId.slice(0, 48);
+console.log('Resolved section:', { rawId: section.id ?? null, sectionId, title: section.title });
+
 const video = 'records-preview/output/korova-preview.mp4';
 if ((await stat(video)).size < 10000) throw new Error('Empty or missing video');
 
@@ -23,11 +39,11 @@ let cardsHashInput = '';
 try { cardsHashInput = await readFile('records-preview/work/cards.json', 'utf8'); } catch {}
 const day = new Date().toISOString().slice(0, 10);
 const contentHash = createHash('sha256')
-  .update(`${section.id}|${section.title || ''}|${cardsHashInput}`)
+  .update(`${rawSectionId || sectionId}|${section.title || ''}|${cardsHashInput}`)
   .digest('hex')
   .slice(0, 10);
 // Unique per section + day + card content so new days/renders are never permanently locked after v1.
-const id = `korova-records-${section.id}-${day}-${contentHash}`;
+const id = `korova-records-${sectionId}-${day}-${contentHash}`;
 
 const endpoint = new URL(need('AWS_ENDPOINT_URL_S3'));
 if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password) throw new Error('Unsafe S3 endpoint');
