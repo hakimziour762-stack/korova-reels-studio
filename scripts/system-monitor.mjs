@@ -76,25 +76,74 @@ async function fetchJson(url, opts = {}) {
   return { ...res, data };
 }
 
+async function inspectFailedRun(ownerRepo, run, headers) {
+  if (run.conclusion === "startup_failure") {
+    return { zeroSteps: true, failedStep: "", note: "startup_failure" };
+  }
+  try {
+    const jr = await fetchJson(`https://api.github.com/repos/${ownerRepo}/actions/runs/${run.id}/jobs`, {
+      headers,
+      retries: 0,
+    });
+    const jobs = jr.data?.jobs;
+    if (!jr.ok || !Array.isArray(jobs)) {
+      return { zeroSteps: false, failedStep: "", note: "" };
+    }
+    if (jobs.length === 0 || jobs.every((j) => !Array.isArray(j.steps) || j.steps.length === 0)) {
+      return { zeroSteps: true, failedStep: "", note: "zero_steps" };
+    }
+    const badSteps = [];
+    for (const j of jobs) {
+      for (const s of j.steps || []) {
+        if (["failure", "timed_out"].includes(s.conclusion) && s.name) {
+          badSteps.push(s.name);
+        }
+      }
+    }
+    return { zeroSteps: false, failedStep: badSteps.join(" / "), note: "" };
+  } catch {
+    return { zeroSteps: false, failedStep: "", note: "" };
+  }
+}
+
 /* 1) الموقع والمدونة (korovasa.blogspot.com) */
 async function checkBlogAndSite() {
+  const htmlHeaders = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "ar,en-US;q=0.9,en;q=0.8",
+  };
   try {
-    const home = await fetchWithRetry("https://korovasa.blogspot.com/");
-    if (!home.ok || (!home.text.includes("كوروفا") && !home.text.includes("korova"))) {
-      recordProblem("الموقع (Blogger)", `الصفحة الرئيسية أرجعت HTTP ${home.status}`, "افحص قالب Blogger أو التوفر العام");
-    } else {
-      recordOk("الموقع (Blogger)", "الصفحة الرئيسية تعمل (200 OK)");
-    }
-
-    const lab = await fetchWithRetry("https://korovasa.blogspot.com/p/korova-lab.html");
-    if (!lab.ok || lab.text.length < 1000) {
-      recordProblem("مختبر كوروفا", `صفحة /p/korova-lab.html أرجعت HTTP ${lab.status}`, "تحقق من صفحة المختبر الثابتة");
-    } else {
-      recordOk("مختبر كوروفا", "صفحة المختبر تعمل (200 OK)");
-    }
-
+    const home = await fetchWithRetry("https://korovasa.blogspot.com/", { headers: htmlHeaders });
     const feed = await fetchJson("https://korovasa.blogspot.com/feeds/posts/summary?alt=json&max-results=3");
     const entries = feed.data?.feed?.entry || [];
+
+    if (home.ok && (home.text.includes("كوروفا") || home.text.includes("korova"))) {
+      recordOk("الموقع (Blogger)", "الصفحة الرئيسية تعمل (200 OK)");
+    } else if (home.status === 429 && feed.ok && entries.length > 0) {
+      // Blogger يحجب أحياناً طلبات HTML من سيرفرات Azure/GitHub بـ 429 بينما الـ Feed شغّال 200
+      recordOk("الموقع (Blogger)", "متاح عبر Feed (صفحة HTML أرجعت 429 مؤقتاً لسيرفر GitHub)");
+    } else {
+      recordProblem("الموقع (Blogger)", `الصفحة الرئيسية أرجعت HTTP ${home.status}`, "افحص قالب Blogger أو التوفر العام");
+    }
+
+    const lab = await fetchWithRetry("https://korovasa.blogspot.com/p/korova-lab.html", { headers: htmlHeaders });
+    if (lab.ok && lab.text.length >= 1000) {
+      recordOk("مختبر كوروفا", "صفحة المختبر تعمل (200 OK)");
+    } else if (lab.status === 429) {
+      const pages = await fetchJson("https://korovasa.blogspot.com/feeds/pages/default?alt=json");
+      const hasLab = (pages.data?.feed?.entry || []).some((e) =>
+        (e.link || []).some((l) => String(l.href || "").includes("/p/korova-lab.html"))
+      );
+      if (pages.ok && hasLab) {
+        recordOk("مختبر كوروفا", "موجود ومتاح في صفحات المدونة (HTML أرجع 429 مؤقتاً لسيرفر GitHub)");
+      } else {
+        recordProblem("مختبر كوروفا", `صفحة /p/korova-lab.html أرجعت HTTP ${lab.status}`, "تحقق من صفحة المختبر الثابتة");
+      }
+    } else {
+      recordProblem("مختبر كوروفا", `صفحة /p/korova-lab.html أرجعت HTTP ${lab.status}`, "تحقق من صفحة المختبر الثابتة");
+    }
+
     if (!feed.ok || entries.length === 0) {
       recordProblem("النشر على المدونة", `تعذّر قراءة تغذية المقالات (HTTP ${feed.status})`, "افحص korovasa.blogspot.com/feeds/posts/summary");
     } else {
@@ -272,13 +321,14 @@ async function checkKorovaPublisher() {
   // Optional korova-publisher private repo GitHub Actions check
   const pubToken = (process.env.PUBLISHER_REPO_TOKEN || "").trim();
   if (pubToken && PUBLISHER_REPO) {
+    const pubHeaders = {
+      Authorization: `Bearer ${pubToken}`,
+      Accept: "application/vnd.github+json",
+      "User-Agent": "korova-system-monitor",
+    };
     try {
-      const gh = await fetchJson(`https://api.github.com/repos/${PUBLISHER_REPO}/actions/runs?per_page=20`, {
-        headers: {
-          Authorization: `Bearer ${pubToken}`,
-          Accept: "application/vnd.github+json",
-          "User-Agent": "korova-system-monitor",
-        },
+      const gh = await fetchJson(`https://api.github.com/repos/${PUBLISHER_REPO}/actions/runs?per_page=100`, {
+        headers: pubHeaders,
       });
       if (!gh.ok || !Array.isArray(gh.data?.workflow_runs)) {
         recordProblem(
@@ -301,18 +351,34 @@ async function checkKorovaPublisher() {
             );
           }
           const seenWf = new Set();
+          const failedRuns = [];
           for (const r of runs) {
             if (r.status !== "completed" || seenWf.has(r.name)) continue;
             seenWf.add(r.name);
             if (["failure", "timed_out", "startup_failure"].includes(r.conclusion)) {
-              recordProblem(
-                `korova-publisher — ${r.name}`,
-                `فشل آخر تشغيل (${r.conclusion}) بتاريخ ${r.created_at}`,
-                r.conclusion === "startup_failure"
-                  ? "تحقق من رصيد GitHub Actions أو أخطاء ملف YAML"
-                  : `راجع اللوق: ${r.html_url}`
-              );
+              failedRuns.push(r);
             }
+          }
+          const inspected = await Promise.all(
+            failedRuns.map(async (r) => ({ run: r, info: await inspectFailedRun(PUBLISHER_REPO, r, pubHeaders) }))
+          );
+          const zeroStepRuns = inspected.filter((x) => x.info.zeroSteps);
+          const realFailedRuns = inspected.filter((x) => !x.info.zeroSteps);
+          if (zeroStepRuns.length > 0) {
+            const names = zeroStepRuns.map((x) => x.run.name).join("، ");
+            recordProblem(
+              `مستودع korova-publisher — توقف ${zeroStepRuns.length} Workflows قبل البدء`,
+              `رفض GitHub تشغيل (${names}) دون تنفيذ أي خطوة — غالباً بسبب انتهاء رصيد Compute ($12) الشهري للمستودع الخاص`,
+              `افحص الفوترة أو أحدث تشغيل: ${zeroStepRuns[0].run.html_url}`
+            );
+          }
+          for (const { run: r, info } of realFailedRuns) {
+            const stepText = info.failedStep ? ` في خطوة "${info.failedStep}"` : "";
+            recordProblem(
+              `korova-publisher — ${r.name}`,
+              `فشل آخر تشغيل (${r.conclusion})${stepText} بتاريخ ${r.created_at}`,
+              `راجع اللوق: ${r.html_url}`
+            );
           }
           recordOk("مستودع korova-publisher", `تم فحص ${seenWf.size} Workflows (آخر تشغيل منذ ${ageH.toFixed(1)}h)`);
         }
@@ -467,7 +533,9 @@ async function checkReelsWorkflowsAndSelfWatch() {
       const latest = wfRuns[0];
       const ageH = hoursSince(latest.created_at);
       if (["failure", "timed_out", "startup_failure"].includes(latest.conclusion)) {
-        recordProblem(t.label, `فشل آخر تشغيل (${latest.conclusion}) بتاريخ ${latest.created_at}`, `راجع اللوق: ${latest.html_url}`);
+        const info = await inspectFailedRun(REPO, latest, headers);
+        const stepText = info.failedStep ? ` في خطوة "${info.failedStep}"` : "";
+        recordProblem(t.label, `فشل آخر تشغيل (${latest.conclusion})${stepText} بتاريخ ${latest.created_at}`, `راجع اللوق: ${latest.html_url}`);
       } else if (t.checkStale && ageH > MAX_WORKFLOW_SILENCE_HOURS) {
         recordProblem(t.label, `توقّف التشغيل المجدول منذ ${ageH.toFixed(1)} ساعة`, "تحقق من جدول cron أو حالة GitHub Actions");
       } else {
