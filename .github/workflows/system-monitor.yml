@@ -1,0 +1,76 @@
+name: Korova system monitor
+
+on:
+  schedule:
+    - cron: "15 */6 * * *" # كل 6 ساعات (01:15, 07:15, 13:15, 19:15 بتوقيت الجزائر)
+  workflow_dispatch:
+    inputs:
+      send_test_email:
+        description: "إرسال رسالة تجربة إلى الإيميل حتى لو كل الأنظمة سليمة"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: korova-system-monitor
+  cancel-in-progress: false
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      ALERT_EMAIL_TO: ${{ secrets.ALERT_EMAIL_TO || 'korovasa758@gmail.com' }}
+      ALERT_SMTP_USER: ${{ secrets.ALERT_SMTP_USER || secrets.ALERT_EMAIL_TO || 'korovasa758@gmail.com' }}
+      ALERT_SMTP_PASS: ${{ secrets.ALERT_SMTP_PASS }}
+      ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
+      ALERT_WEBHOOK_TOKEN: ${{ secrets.ALERT_WEBHOOK_TOKEN }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      PUBLISHER_REPO: ${{ vars.PUBLISHER_REPO || 'hakimziour762-stack/korova-publisher' }}
+      PUBLISHER_REPO_TOKEN: ${{ secrets.PUBLISHER_REPO_TOKEN }}
+      KH_NEWS_OP_KEY: ${{ secrets.KH_NEWS_OP_KEY }}
+      NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+      GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+      GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+      GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+      META_GRAPH_VERSION: ${{ vars.META_GRAPH_VERSION }}
+      FB_PAGE_ID: ${{ vars.FB_PAGE_ID }}
+      FB_PAGE_ACCESS_TOKEN: ${{ secrets.FB_PAGE_ACCESS_TOKEN }}
+      IG_USER_ID: ${{ vars.IG_USER_ID }}
+      IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+      PRIVATE_ASSETS_BUCKET: ${{ secrets.PRIVATE_ASSETS_BUCKET || vars.PRIVATE_ASSETS_BUCKET }}
+      PRIVATE_ASSETS_ENDPOINT: ${{ secrets.PRIVATE_ASSETS_ENDPOINT || vars.PRIVATE_ASSETS_ENDPOINT }}
+      PRIVATE_ASSETS_REGION: ${{ vars.PRIVATE_ASSETS_REGION || 'auto' }}
+      PRIVATE_ASSETS_KEY_ID: ${{ secrets.PRIVATE_ASSETS_KEY_ID }}
+      PRIVATE_ASSETS_SECRET: ${{ secrets.PRIVATE_ASSETS_SECRET }}
+      AWS_ENDPOINT_URL_S3: ${{ vars.AWS_ENDPOINT_URL_S3 }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      MEDIA_BUCKET: ${{ vars.MEDIA_BUCKET }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      RECORDS_AUTO_ENABLED: ${{ vars.RECORDS_AUTO_ENABLED }}
+      NEWS_REELS_ENABLED: ${{ vars.NEWS_REELS_ENABLED }}
+      FORCE_ALERT_EMAIL: ${{ github.event.inputs.send_test_email == 'true' && '1' || '0' }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install S3 SDK
+        run: npm install @aws-sdk/client-s3 --no-save --no-audit --no-fund
+
+      - name: Run full Korova health check
+        run: node scripts/system-monitor.mjs
+
+      - name: Emergency email if monitor workflow itself crashed
+        if: failure()
+        run: |
+          if [ ! -f /tmp/korova-monitor-mail-sent ] && [ -f scripts/monitor-mailer.mjs ]; then
+            node scripts/monitor-mailer.mjs --emergency
+          fi
