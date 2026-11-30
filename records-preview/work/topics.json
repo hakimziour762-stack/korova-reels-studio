@@ -1,74 +1,281 @@
 {
   "note": "KOROVA Records — بنك المواضيع (مُتحقَّق منه: مصدرين فأكثر لكل رقم + تاريخ آخر تحديث)",
-  "updated": "2026-11-24",
+  "updated": "2026-11-30",
   "topics": [
     {
       "id": "messi-91",
       "category": "🔢 أرقام لاعبين",
-      "title": "ميسي — 91 هدف في سنة واحدة (2012)",
+      "title": "ميسي — 91 هدفاً في سنة واحدة (2012)",
       "sourceUrl": "https://www.guinnessworldrecords.com/world-records/most-football-soccer-goals-in-a-calendar-year",
-      "sourceName": "Guinness + Opta",
+      "sourceName": "Guinness + FIFA",
       "updated": "2026-11",
       "cards": [
-        {"tag": "🔢", "n": "91", "unit": "هدف", "name": "ليونيل ميسي", "nameEn": "Lionel Messi", "place": "2012", "talk": "91 هدف في سنة واحدة — الرقم القياسي (Guinness). آخر تحديث: 2026-11", "src": "Guinness", "photoKind": "match", "photoSearch": "Lionel Messi football"},
-        {"tag": "🔢", "n": "73", "unit": "أهداف مع النادي", "name": "ليونيل ميسي", "nameEn": "Lionel Messi", "place": "2012", "talk": "منها 73 مع برشلونة — موسم لا يتكرر. آخر تحديث: 2026-11", "src": "Opta", "photoKind": "match", "photoSearch": "Lionel Messi football"}
+        {
+          "tag": "🔢",
+          "n": "91",
+          "unit": "هدف في سنة",
+          "name": "ليونيل ميسي",
+          "nameEn": "Lionel Messi",
+          "place": "عام 2012 (69 مباراة)",
+          "talk": "سجّل 91 هدفاً رسمياً في عام ميلادي واحد — الرقم القياسي العالمي المسجّل في موسوعة غينيس.",
+          "src": "Guinness World Records",
+          "photoKind": "match",
+          "photoSearch": "Lionel Messi football"
+        },
+        {
+          "tag": "🔢",
+          "n": "79",
+          "unit": "هدفاً مع برشلونة",
+          "name": "ليونيل ميسي",
+          "nameEn": "Lionel Messi",
+          "place": "مع 12 هدفاً للأرجنتين",
+          "talk": "أحرز 79 هدفاً بقميص برشلونة مقابل 12 هدفاً مع منتخب الأرجنتين خلال العام نفسه.",
+          "src": "Opta + BBC Sport",
+          "photoKind": "match",
+          "photoSearch": "Lionel Messi football"
+        },
+        {
+          "tag": "⚽",
+          "n": "85",
+          "unit": "رقم مولر السابق",
+          "name": "غيرد مولر",
+          "nameEn": "Gerd Müller",
+          "place": "عام 1972 (بايرن وألمانيا)",
+          "talk": "حطّم ميسي الرقم القياسي للأسطورة غيرد مولر (85 هدفاً) الذي صمد 40 عاماً كاملة.",
+          "src": "Guinness + FIFA",
+          "photoKind": "match",
+          "photoSearch": "Gerd Muller football"
+        }
       ]
     },
     {
       "id": "shane-long-769",
-      "category": "🔢 أرقام لاعبين",
-      "title": "شاين لونغ — أسرع هدف في البريميرليغ: 7.69 ثانية",
-      "sourceUrl": "https://www.premierleague.com/en/news/1195500",
-      "sourceName": "PremierLeague.com + BBC + Guinness",
+      "category": "⚡ أرقام قياسية",
+      "title": "أسرع 3 أهداف في تاريخ البريميرليغ",
+      "sourceUrl": "https://www.premierleague.com/en/news/3528857",
+      "sourceName": "PremierLeague.com + Guinness",
       "updated": "2026-11",
       "cards": [
-        {"tag": "⚡", "n": "7.69", "unit": "ثانية", "name": "شاين لونغ", "nameEn": "Shane Long", "place": "واتفورد × ساوثهامبتون 2019", "talk": "أسرع هدف في تاريخ البريميرليغ — 7.69 ثانية (BBC + Guinness). آخر تحديث: 2026-11", "src": "BBC + Guinness", "photoKind": "match", "photoSearch": "Shane Long football"},
-        {"tag": "⚡", "n": "9.82", "unit": "ثانية", "name": "ليدلي كينغ", "nameEn": "Ledley King", "place": "2000", "talk": "الرقم السابق: 9.82 ثانية — صمد 19 سنة. آخر تحديث: 2026-11", "src": "PremierLeague.com", "photoKind": "match", "photoSearch": "Ledley King football"}
+        {
+          "tag": "⚡",
+          "n": "7.69",
+          "unit": "ثانية فقط",
+          "name": "شاين لونغ",
+          "nameEn": "Shane Long",
+          "place": "واتفورد × ساوثهامبتون 2019",
+          "talk": "أسرع هدف في تاريخ الدوري الإنجليزي الممتاز — سُجّل بعد 7.69 ثانية من صافرة البداية.",
+          "src": "PremierLeague.com + Guinness",
+          "photoKind": "match",
+          "photoSearch": "Shane Long football"
+        },
+        {
+          "tag": "⚡",
+          "n": "9.11",
+          "unit": "ثانية",
+          "name": "فيليب بيلينغ",
+          "nameEn": "Philip Billing",
+          "place": "أرسنال × بورنموث 2023",
+          "talk": "ثاني أسرع هدف في تاريخ البريميرليغ سجله بيلينغ في شباك أرسنال على ملعب الإمارات.",
+          "src": "PremierLeague.com",
+          "photoKind": "match",
+          "photoSearch": "Philip Billing football"
+        },
+        {
+          "tag": "⚡",
+          "n": "9.82",
+          "unit": "ثانية",
+          "name": "ليدلي كينغ",
+          "nameEn": "Ledley King",
+          "place": "برادفورد × توتنهام 2000",
+          "talk": "المدافع ليدلي كينغ حافظ على صدارة أسرع هدف في البريميرليغ قرابة 19 عاماً.",
+          "src": "PremierLeague.com",
+          "photoKind": "match",
+          "photoSearch": "Ledley King football"
+        }
       ]
     },
     {
       "id": "yashin-1963",
       "category": "🏆 إنجازات لاعبين",
-      "title": "ياشين — الحارس الوحيد الفائز بالكرة الذهبية",
-      "sourceUrl": "https://www.britannica.com/biography/Lev-Yashin",
-      "sourceName": "FIFA + Guinness (Ballon d'Or 1963)",
+      "title": "ليف ياشين — الحارس الوحيد الفائز بالكرة الذهبية",
+      "sourceUrl": "https://www.fifa.com/",
+      "sourceName": "FIFA + France Football",
       "updated": "2026-11",
       "cards": [
-        {"tag": "🧤", "n": "1963", "unit": "الكرة الذهبية", "name": "ليف ياشين", "nameEn": "Lev Yashin", "place": "الاتحاد السوفيتي", "talk": "الحارس الوحيد في التاريخ الفائز بالكرة الذهبية (1963). آخر تحديث: 2026-11", "src": "FIFA", "photoKind": "match", "photoSearch": "Lev Yashin football"}
+        {
+          "tag": "🏆",
+          "n": "1963",
+          "unit": "الكرة الذهبية",
+          "name": "ليف ياشين",
+          "nameEn": "Lev Yashin",
+          "place": "الاتحاد السوفيتي",
+          "talk": "منذ انطلاق الجائزة عام 1956، يظل ليف ياشين الحارس الوحيد المتوّج بالكرة الذهبية.",
+          "src": "FIFA + Britannica",
+          "photoKind": "match",
+          "photoSearch": "Lev Yashin football"
+        },
+        {
+          "tag": "🧤",
+          "n": "150+",
+          "unit": "ركلة جزاء متصدّاة",
+          "name": "ليف ياشين",
+          "nameEn": "Lev Yashin",
+          "place": "مسيرته الاحترافية",
+          "talk": "وفق سجلات FIFA، تصدّى «العنكبوت الأسود» لأكثر من 150 ركلة جزاء خلال مسيرته.",
+          "src": "FIFA",
+          "photoKind": "match",
+          "photoSearch": "Lev Yashin football"
+        },
+        {
+          "tag": "🛡️",
+          "n": "270+",
+          "unit": "شباك نظيفة",
+          "name": "ليف ياشين",
+          "nameEn": "Lev Yashin",
+          "place": "دينامو موسكو والمنتخب",
+          "talk": "خرج بشباك نظيفة في أكثر من 270 مباراة وتوّج بلقب حارس القرن العشرين من FIFA.",
+          "src": "FIFA",
+          "photoKind": "match",
+          "photoSearch": "Lev Yashin football"
+        }
       ]
     },
     {
       "id": "ronaldo-ucl-5",
-      "category": "🏆 إنجازات لاعبين",
-      "title": "كريستيانو رونالدو — دوري الأبطال مع ناديين × 5 ألقاب",
+      "category": "🏆 دوري الأبطال",
+      "title": "كريستيانو رونالدو — أرقام تاريخية في دوري الأبطال",
       "sourceUrl": "https://www.uefa.com/uefachampionsleague/history/",
       "sourceName": "UEFA.com",
       "updated": "2026-11",
       "cards": [
-        {"tag": "🏆", "n": "5", "unit": "ألقاب دوري أبطال", "name": "كريستيانو رونالدو", "nameEn": "Cristiano Ronaldo", "place": "2008 · 2014 · 2016 · 2017 · 2018", "talk": "5 ألقاب دوري أبطال — مع ناديين مختلفين (مانشستر يونايتد + ريال مدريد). آخر تحديث: 2026-11", "src": "UEFA", "photoKind": "match", "photoSearch": "Cristiano Ronaldo football"}
+        {
+          "tag": "🏆",
+          "n": "5",
+          "unit": "ألقاب دوري أبطال",
+          "name": "كريستيانو رونالدو",
+          "nameEn": "Cristiano Ronaldo",
+          "place": "مان يونايتد + ريال مدريد",
+          "talk": "فاز باللقب 5 مرات (2008، 2014، 2016، 2017، 2018) وهو الوحيد الذي سجل في 3 نهائيات.",
+          "src": "UEFA.com",
+          "photoKind": "match",
+          "photoSearch": "Cristiano Ronaldo football"
+        },
+        {
+          "tag": "⚽",
+          "n": "140",
+          "unit": "هدفاً تاريخياً",
+          "name": "كريستيانو رونالدو",
+          "nameEn": "Cristiano Ronaldo",
+          "place": "في 183 مباراة",
+          "talk": "الهداف التاريخي لدوري الأبطال بـ 140 هدفاً، منها 67 هدفاً في الأدوار الإقصائية.",
+          "src": "UEFA.com",
+          "photoKind": "match",
+          "photoSearch": "Cristiano Ronaldo football"
+        },
+        {
+          "tag": "🔥",
+          "n": "17",
+          "unit": "هدفاً في موسم واحد",
+          "name": "كريستيانو رونالدو",
+          "nameEn": "Cristiano Ronaldo",
+          "place": "موسم 2013–2014",
+          "talk": "أعلى رصيد تهديفي للاعب في موسم واحد بدوري الأبطال (17 هدفاً مع ريال مدريد).",
+          "src": "UEFA.com",
+          "photoKind": "match",
+          "photoSearch": "Cristiano Ronaldo football"
+        }
       ]
     },
     {
       "id": "milan-58",
       "category": "🛡️ إنجازات أندية",
-      "title": "ميلان — 58 مباراة بلا هزيمة في الدوري",
+      "title": "ميلان وأرسنال — أطول سلاسل اللاهزيمة في أوروبا",
       "sourceUrl": "https://www.rsssf.org/tablesi/italmisc.html",
-      "sourceName": "RSSSF + Transfermarkt",
+      "sourceName": "RSSSF + PremierLeague.com",
       "updated": "2026-11",
       "cards": [
-        {"tag": "🛡️", "n": "58", "unit": "مباراة بلا هزيمة", "name": "ميلان", "nameEn": "AC Milan", "place": "1991–1993", "talk": "أطول سلسلة بلا هزيمة في تاريخ الدوريات الكبرى (58 — RSSSF). آخر تحديث: 2026-11", "src": "RSSSF", "photoKind": "stadium", "photoSearch": "San Siro Milan"},
-        {"tag": "🛡️", "n": "49", "unit": "مباراة بلا هزيمة", "name": "أرسنال", "nameEn": "Arsenal FC", "place": "2003–2004", "talk": "الرقم القياسي للبريميرليغ: 49 مع «الفرقة التي لا تُهزم». آخر تحديث: 2026-11", "src": "PremierLeague.com", "photoKind": "stadium", "photoSearch": "Arsenal Emirates Stadium"}
+        {
+          "tag": "🛡️",
+          "n": "58",
+          "unit": "مباراة بلا هزيمة",
+          "name": "إيه سي ميلان",
+          "nameEn": "AC Milan",
+          "place": "الدوري الإيطالي 1991–1993",
+          "talk": "أطول سلسلة لا هزيمة في الدوريات الخمسة الكبرى: 58 مباراة متتالية تحت قيادة كابيلو.",
+          "src": "RSSSF",
+          "photoKind": "stadium",
+          "photoSearch": "San Siro Milan"
+        },
+        {
+          "tag": "🛡️",
+          "n": "49",
+          "unit": "مباراة بلا هزيمة",
+          "name": "أرسنال",
+          "nameEn": "Arsenal FC",
+          "place": "البريميرليغ 2003–2004",
+          "talk": "الرقم القياسي الإنجليزي: 49 مباراة متتالية دون خسارة مع «الفرقة التي لا تُهزم».",
+          "src": "PremierLeague.com",
+          "photoKind": "stadium",
+          "photoSearch": "Arsenal Emirates Stadium"
+        },
+        {
+          "tag": "🛡️",
+          "n": "53",
+          "unit": "مباراة بلا هزيمة",
+          "name": "بايرن ميونخ",
+          "nameEn": "Bayern Munich",
+          "place": "البوندسليغا 2012–2014",
+          "talk": "حقق بايرن أطول سلسلة دون خسارة في تاريخ الدوري الألماني بـ 53 مباراة متتالية.",
+          "src": "Bundesliga + RSSSF",
+          "photoKind": "stadium",
+          "photoSearch": "Allianz Arena Munich"
+        }
       ]
     },
     {
       "id": "united-treble-1999",
       "category": "🛡️ إنجازات أندية",
-      "title": "مانشستر يونايتد 1999 — الثلاثية التاريخية",
+      "title": "مانشستر يونايتد 1999 — ريمونتادا الثلاثية في دقيقتين",
       "sourceUrl": "https://www.uefa.com/uefachampionsleague/history/seasons/1999/",
       "sourceName": "UEFA.com + PremierLeague.com",
       "updated": "2026-11",
       "cards": [
-        {"tag": "🏆", "n": "3", "unit": "ألقاب في موسم", "name": "مانشستر يونايتد 1999", "nameEn": "Manchester United", "place": "دوري + كأس + أوروبا", "talk": "الثلاثية: البريميرليغ + كأس إنجلترا + دوري الأبطال 1999. آخر تحديث: 2026-11", "src": "UEFA", "photoKind": "stadium", "photoSearch": "Old Trafford Manchester United"}
+        {
+          "tag": "🏆",
+          "n": "3",
+          "unit": "ألقاب في 10 أيام",
+          "name": "مانشستر يونايتد",
+          "nameEn": "Manchester United",
+          "place": "موسم 1998–1999",
+          "talk": "حسم الدوري الإنجليزي والكأس ودوري الأبطال في 10 أيام ليحقق ثلاثية تاريخية غير مسبوقة في إنجلترا.",
+          "src": "UEFA.com",
+          "photoKind": "stadium",
+          "photoSearch": "Old Trafford Manchester United"
+        },
+        {
+          "tag": "⏱️",
+          "n": "90+1",
+          "unit": "دقيقة التعادل",
+          "name": "تيدي شيرينغهام",
+          "nameEn": "Teddy Sheringham",
+          "place": "نهائي كامب نو 1999",
+          "talk": "بعد تقدم بايرن ميونخ 85 دقيقة، أدرك البديل شيرينغهام التعادل في الدقيقة 90+1.",
+          "src": "UEFA.com",
+          "photoKind": "match",
+          "photoSearch": "Teddy Sheringham football"
+        },
+        {
+          "tag": "⚡",
+          "n": "90+3",
+          "unit": "دقيقة التتويج",
+          "name": "أولي غونار سولشاير",
+          "nameEn": "Ole Gunnar Solskjaer",
+          "place": "بعد دقيقتين فقط",
+          "talk": "خطف سولشاير هدف اللقب في الدقيقة 90+3 ليقلب النهائي ويكمل الثلاثية التاريخية.",
+          "src": "UEFA.com",
+          "photoKind": "match",
+          "photoSearch": "Ole Gunnar Solskjaer football"
+        }
       ]
     },
     {
@@ -76,34 +283,137 @@
       "category": "😮 أحداث غريبة",
       "title": "روجيريو سيني — الحارس الهداف: 131 هدفاً",
       "sourceUrl": "https://www.guinnessworldrecords.com/",
-      "sourceName": "Guinness (2015)",
+      "sourceName": "Guinness World Records",
       "updated": "2026-11",
       "cards": [
-        {"tag": "😮", "n": "131", "unit": "هدف كحارس", "name": "روجيريو سيني", "nameEn": "Rogério Ceni", "place": "ساو باولو 1992–2015", "talk": "131 هدفاً كحارس — رقم قياسي (Guinness): 61 ركلة حرة + 70 جزاء. آخر تحديث: 2026-11", "src": "Guinness", "photoKind": "match", "photoSearch": "Rogerio Ceni football"},
-        {"tag": "😮", "n": "67", "unit": "هدف كحارس", "name": "خوسيه لويس تشيلافيرت", "nameEn": "Jose Luis Chilavert", "place": "باراغواي", "talk": "الثاني: تشيلافيرت 67 هدفاً — الوحيد بـ«هاتريك» كحارس (1999). آخر تحديث: 2026-11", "src": "Guinness", "photoKind": "match", "photoSearch": "Jose Luis Chilavert football"}
+        {
+          "tag": "😮",
+          "n": "131",
+          "unit": "هدف كحارس مرمى",
+          "name": "روجيريو سيني",
+          "nameEn": "Rogério Ceni",
+          "place": "ساو باولو 1992–2015",
+          "talk": "رقم غينيس العالمي: حارس المرمى البرازيلي سجّل 131 هدفاً طوال 25 عاماً مع ساو باولو.",
+          "src": "Guinness World Records",
+          "photoKind": "match",
+          "photoSearch": "Rogerio Ceni football"
+        },
+        {
+          "tag": "🎯",
+          "n": "61",
+          "unit": "ركلة حرة مباشرة",
+          "name": "روجيريو سيني",
+          "nameEn": "Rogério Ceni",
+          "place": "مع 70 ركلة جزاء",
+          "talk": "من بين أهدافه، أحرز 61 ركلة حرة مباشرة ليدخل قائمة أعظم مسددي الركلات الحرة في التاريخ.",
+          "src": "Guinness + Archives",
+          "photoKind": "match",
+          "photoSearch": "Rogerio Ceni football"
+        },
+        {
+          "tag": "🧤",
+          "n": "67",
+          "unit": "هدف كحارس",
+          "name": "خوسيه لويس تشيلافيرت",
+          "nameEn": "Jose Luis Chilavert",
+          "place": "باراغواي",
+          "talk": "الثاني تاريخياً بـ 67 هدفاً، وهو الحارس الوحيد الذي سجل «هاتريك» في مباراة واحدة (1999).",
+          "src": "Guinness World Records",
+          "photoKind": "match",
+          "photoSearch": "Jose Luis Chilavert football"
+        }
       ]
     },
     {
       "id": "madjer-1987",
       "category": "🇩🇿 زاوية جزائرية",
-      "title": "رابح ماجر — أول جزائري يفوز بدوري الأبطال",
+      "title": "رابح ماجر — ليلة الكعب الذهبي ونهائي 1987",
       "sourceUrl": "https://www.uefa.com/uefachampionsleague/history/",
       "sourceName": "UEFA.com (نهائي 1987)",
       "updated": "2026-11",
       "cards": [
-        {"tag": "🇩🇿", "n": "1987", "unit": "دوري أبطال أوروبا", "name": "رابح ماجر", "nameEn": "Rabah Madjer", "place": "بورتو × بايرن 2–1", "talk": "أول جزائري يتوج بدوري الأبطال — وسجّل في النهائي (بورتو 1987). آخر تحديث: 2026-11", "src": "UEFA", "photoKind": "match", "photoSearch": "FC Porto football"}
+        {
+          "tag": "🇩🇿",
+          "n": "1987",
+          "unit": "بطل أوروبا",
+          "name": "رابح ماجر",
+          "nameEn": "Rabah Madjer",
+          "place": "بورتو × بايرن 2–1",
+          "talk": "أول لاعب جزائري يتوّج بدوري أبطال أوروبا بعدما قاد بورتو لقلب النتيجة أمام بايرن في فيينا.",
+          "src": "UEFA.com",
+          "photoKind": "match",
+          "photoSearch": "Rabah Madjer football"
+        },
+        {
+          "tag": "⚡",
+          "n": "77",
+          "unit": "دقيقة الكعب التاريخي",
+          "name": "رابح ماجر",
+          "nameEn": "Rabah Madjer",
+          "place": "ملعب براتر — فيينا",
+          "talk": "أدرك التعادل بالكعب في الدقيقة 77، وبعد 3 دقائق صنع هدف الفوز الثاني لبورتو.",
+          "src": "UEFA.com",
+          "photoKind": "match",
+          "photoSearch": "FC Porto football"
+        },
+        {
+          "tag": "🏆",
+          "n": "3",
+          "unit": "ألقاب قارية في 1987",
+          "name": "رابح ماجر وبورتو",
+          "nameEn": "FC Porto",
+          "place": "أوروبا + السوبر + الإنتركونتيننتال",
+          "talk": "أكمل ثلاثية 1987 الكبرى بالتتويج بدوري الأبطال والسوبر الأوروبي وكأس الإنتركونتيننتال.",
+          "src": "UEFA.com",
+          "photoKind": "match",
+          "photoSearch": "FC Porto football"
+        }
       ]
     },
     {
       "id": "algeria-2009-sudan",
       "category": "🇩🇿 زاوية جزائرية",
-      "title": "أم درمان 2009 — الجزائر 2–0 مصر وحلم المونديال",
+      "title": "الجزائر في المونديال — ملحمة أم درمان 2009 و1982",
       "sourceUrl": "https://www.fifa.com/",
       "sourceName": "FIFA + RSSSF",
       "updated": "2026-11",
       "cards": [
-        {"tag": "🇩🇿", "n": "2–0", "unit": "أم درمان", "name": "الجزائر × مصر", "nameEn": "Algeria national football team", "place": "السودان 2009", "talk": "مباراة الفارق: الجزائر 2–0 وتتأهل لكأس العالم 2010 (FIFA). آخر تحديث: 2026-11", "src": "FIFA", "photoKind": "match", "photoSearch": "Algeria national football team"},
-        {"tag": "🇩🇿", "n": "1982", "unit": "كأس العالم", "name": "الجزائر × ألمانيا الغربية", "nameEn": "Algeria national football team", "place": "إسبانيا 1982", "talk": "البداية: 2–1 على ألمانيا الغربية — صدمة المونديال (FIFA). آخر تحديث: 2026-11", "src": "FIFA", "photoKind": "match", "photoSearch": "Algeria national football team"}
+        {
+          "tag": "🇩🇿",
+          "n": "1–0",
+          "unit": "ملحمة أم درمان 2009",
+          "name": "الجزائر × مصر",
+          "nameEn": "Algeria national football team",
+          "place": "السودان — 18 نوفمبر 2009",
+          "talk": "هدف عنتر يحيى في الدقيقة 40 حسم الفاصلة 1–0 وأعاد الجزائر إلى كأس العالم بعد 24 عاماً.",
+          "src": "FIFA",
+          "photoKind": "match",
+          "photoSearch": "Algeria national football team"
+        },
+        {
+          "tag": "🇩🇿",
+          "n": "2–1",
+          "unit": "صدمة خيخون 1982",
+          "name": "الجزائر × ألمانيا الغربية",
+          "nameEn": "Algeria national football team",
+          "place": "كأس العالم إسبانيا 1982",
+          "talk": "سجل ماجر وبلومي في الفوز التاريخي 2–1 على بطل أوروبا — مفاجأة غيّرت نظام المونديال.",
+          "src": "FIFA",
+          "photoKind": "match",
+          "photoSearch": "Algeria national football team"
+        },
+        {
+          "tag": "🇩🇿",
+          "n": "2014",
+          "unit": "أول ثمن نهائي",
+          "name": "الجزائر في البرازيل",
+          "nameEn": "Algeria national football team",
+          "place": "كأس العالم 2014",
+          "talk": "بلغ الخضر ثمن النهائي لأول مرة في تاريخهم وأحرجوا ألمانيا بطلة العالم حتى الشوطين الإضافيين.",
+          "src": "FIFA",
+          "photoKind": "match",
+          "photoSearch": "Algeria national football team"
+        }
       ]
     }
   ]
