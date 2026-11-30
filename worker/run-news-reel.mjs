@@ -212,11 +212,15 @@ async function renderReel(item, workDir) {
     console.log("🎵 fb-bed مطفّي (FB_MUSIC_BED=0) — الموسيقى من إنستغرام برك");
     return out;
   }
-  const bed = ["fb-bed.mp3", "fb-bed.mp3.mp3", "fb-bed.m4a", "fb-bed.wav"]
-    .map((n) => path.join(ROOT, "assets", "music", n))
+  const audioDirs = [
+    (process.env.PRIVATE_AUDIO_DIR || "/tmp/korova-private-audio").trim(),
+    path.join(ROOT, "assets", "music"),
+  ].filter(Boolean);
+  const bed = audioDirs
+    .flatMap((dir) => ["fb-bed.mp3", "fb-bed.mp3.mp3", "fb-bed.m4a", "fb-bed.wav"].map((n) => path.join(dir, n)))
     .find((p) => existsSync(p));
   if (!bed) {
-    console.log("ما كاش assets/music/fb-bed.mp3 — بلا موسيقى");
+    console.log("ما كاش fb-bed.mp3 لا في R2 الخاص ولا في assets/music/ — بلا موسيقى");
     return out;
   }
   const info = await stat(bed);
