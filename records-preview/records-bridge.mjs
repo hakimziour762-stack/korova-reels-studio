@@ -24,7 +24,8 @@ export async function publishRecords({ id, videoUrl, title, caption, sourceUrl, 
   const base = String(process.env.REELS_WORKER_URL || '').trim();
   const key = String(process.env.REELS_WORKER_KEY || '').trim();
   if (!base || !key) throw new Error('Missing REELS_WORKER_URL or REELS_WORKER_KEY');
-  if (process.env.RECORDS_RIGHTS_CONFIRMED !== '1' || !String(rightsNote || '').trim()) {
+  const rightsFlag = String(process.env.RECORDS_RIGHTS_CONFIRMED || '').trim().toLowerCase();
+  if (!['1', 'true', 'yes'].includes(rightsFlag) || !String(rightsNote || '').trim()) {
     throw new Error('Publication blocked: rights confirmation and note required');
   }
   const target = new URL(base);
@@ -45,10 +46,16 @@ export async function publishRecords({ id, videoUrl, title, caption, sourceUrl, 
       body: JSON.stringify({
         rights_confirmed: true,
         rights_note: String(rightsNote).slice(0, 300),
-        video_url: video.toString(), title: String(title).slice(0, 220),
+        video_url: video.toString(),
+        title: String(title).slice(0, 220),
         caption: String(caption || '').slice(0, 4000),
-        external_id: String(id).slice(0, 120), kind: 'records',
-        audio_query: '', ig_audio: false,
+        external_id: String(id).slice(0, 120),
+        kind: 'records',
+        source_provider: 'github',
+        has_audio: true,
+        audio_query: '',
+        ig_audio: false,
+        ig_audio_enabled: false,
         source_url: String(sourceUrl || videoUrl).slice(0, 500),
       }),
       signal: AbortSignal.timeout(180000),
@@ -58,7 +65,12 @@ export async function publishRecords({ id, videoUrl, title, caption, sourceUrl, 
   }
   const body = await response.json().catch(() => ({}));
   if (body.success === true && body.facebook?.success && body.instagram?.success) return body;
-  const info = { status: response.status, partial: !!body.partial,
-    facebook: body.facebook || null, instagram: body.instagram || null, error: body.error || null };
+  const info = {
+    status: response.status,
+    partial: !!body.partial,
+    facebook: body.facebook || null,
+    instagram: body.instagram || null,
+    error: body.error || null,
+  };
   throw new Error('PUBLISH_NOT_CONFIRMED: ' + JSON.stringify(info).slice(0, 1000));
 }
