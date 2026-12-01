@@ -27,10 +27,23 @@ on:
         type: choice
         options: [news, goal, save, skills, fans, funny, assist, other]
   schedule:
-    - cron: "13 1,3,5,7,9,11,13,15,17,19,21,23 * * *"
-      timezone: "Africa/Algiers"
-    - cron: "7,27,47 12,20 * * *"
-      timezone: "Africa/Algiers"
+    # ══════════════════════════════════════════════════════════════
+    # GitHub كيتجاهل "timezone:" — كلشي UTC. الـslots ديال الإعداد
+    # (REEL_PUBLISH_TIMES=12:00,20:00 · APP_TIMEZONE=Africa/Algiers)
+    # كيوافقو 11:00 و 19:00 UTC. لهذا الجدولة محسوبة على UTC.
+    #
+    # 3 محاولات لكل slot: الـworker كيصنع فـدورة وكينشر فـاللي من بعدها،
+    # إلا تأخر run ولا كان مشغول، الجوج اللي من بعد كيمسكوه.
+    # ══════════════════════════════════════════════════════════════
+    # slot 12:00 الجزائر = 11:00 UTC
+    - cron: "55 10 * * *"
+    - cron: "15,35 11 * * *"
+    # slot 20:00 الجزائر = 19:00 UTC
+    - cron: "55 18 * * *"
+    - cron: "15,35 19 * * *"
+    # نوافذ تصنيع بين الـslots (14:00 و 22:00 UTC ≈ 15:00 و 23:00 محلياً)
+    - cron: "55 14,22 * * *"
+    - cron: "15,35 15,23 * * *"
 
 concurrency:
   group: korova-reels-worker
@@ -203,13 +216,49 @@ jobs:
         run: |
           node -e 'const names=["DATABASE_URL","PUBLIC_BASE_URL","AWS_ENDPOINT_URL_S3","AWS_REGION","AWS_ACCESS_KEY_ID","AWS_SECRET_ACCESS_KEY"]; const missing=names.filter((n)=>!process.env[n]); if(missing.length) throw new Error(`Missing required configuration: ${missing.join(", ")}`); if(!process.env.PUBLIC_BASE_URL.startsWith("https://")) throw new Error("PUBLIC_BASE_URL must use HTTPS"); console.log("إعدادات التخزين والقاعدة موجودة ✅");'
 
-      - name: Show publish route
+      - name: Preflight - fail loudly on missing config
         run: |
           node --input-type=module <<'NODE'
-          const hasBridge = !!process.env.REELS_WORKER_URL && !!process.env.REELS_WORKER_KEY;
-          console.log(hasBridge
-            ? "🌉 النشر عبر جسر Cloudflare (التوكنات تما) — GitHub بلا توكنات."
-            : "::warning::الجسر ناقص — الفيديو غادي يتصنع بلا ما ينشر.");
+          const on = (v) => String(v ?? "").trim() === "1";
+          const has = (v) => String(v ?? "").trim().length > 0;
+
+          // كل شرط كيمنع النشر فعلياً فـ worker/pipeline.mjs
+          const blocks = [
+            ["MATCH_REUPLOAD_AUTHORIZED != 1", !on(process.env.MATCH_REUPLOAD_AUTHORIZED),
+             "syncProviders() كيرجع blocked — ما كاين حتى ريل كيتزاد"],
+            ["MATCH_LICENSE_NOTE فارغ", !has(process.env.MATCH_LICENSE_NOTE),
+             "licensed() = false — publishDue() كيرجع blocked"],
+            ["AUTO_PUBLISH = 0", String(process.env.AUTO_PUBLISH ?? "").trim() === "0",
+             "publishDue() كيرجع paused — الفيديو كيتصنع بلا ما ينشر"],
+            ["REELS_WORKER_URL ناقص", !has(process.env.REELS_WORKER_URL),
+             "ما كاين جسر — الفيديو كيتصنع ومكانش كيوصل"],
+            ["REELS_WORKER_KEY ناقص", !has(process.env.REELS_WORKER_KEY),
+             "ما كاين جسر — الفيديو كيتصنع ومكانش كيوصل"],
+          ];
+
+          const bad = blocks.filter(([, broken]) => broken);
+          console.log("=== إعدادات الريلز الفعلية ===");
+          console.log("MATCH_REUPLOAD_AUTHORIZED :", process.env.MATCH_REUPLOAD_AUTHORIZED || "(فارغ)");
+          console.log("MATCH_LICENSE_NOTE        :", has(process.env.MATCH_LICENSE_NOTE) ? "(موجود)" : "(فارغ)");
+          console.log("AUTO_PUBLISH              :", process.env.AUTO_PUBLISH || "(فارغ → كيتعامل كـمفعّل)");
+          console.log("REELS_WORKER_URL          :", has(process.env.REELS_WORKER_URL) ? "(موجود)" : "(فارغ)");
+          console.log("REELS_WORKER_KEY          :", has(process.env.REELS_WORKER_KEY) ? "(موجود)" : "(فارغ)");
+          console.log("REEL_PUBLISH_TIMES        :", process.env.REEL_PUBLISH_TIMES || "12:00,20:00 (افتراضي)");
+          console.log("APP_TIMEZONE              :", process.env.APP_TIMEZONE || "Africa/Algiers (افتراضي)");
+          console.log("");
+
+          if (bad.length) {
+            console.log("::error::النشر محبوس — هاد الحوايج ناقصة/مغلوقة:");
+            for (const [label, , why] of bad) console.log("  - " + label + "  →  " + why);
+            console.log("");
+            console.log("الحل: Settings → Secrets and variables → Actions → Variables");
+            console.log("  MATCH_REUPLOAD_AUTHORIZED = 1");
+            console.log("  MATCH_LICENSE_NOTE        = (نص الترخيص)");
+            console.log("  AUTO_PUBLISH              = 1");
+            console.log("  REELS_WORKER_URL / REELS_WORKER_KEY  (إلا كانو ناقصين)");
+            process.exit(1);
+          }
+          console.log("✅ كل شروط النشر متوفرة — الدورة غادي تصنع وتنشر.");
           NODE
 
       - name: Install worker dependencies
