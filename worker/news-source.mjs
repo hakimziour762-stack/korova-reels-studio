@@ -54,13 +54,27 @@ function stripHtml(value) {
   return stripLeadingSource(text(decodeEntities(raw)));
 }
 
+/* 🖼️ v2.4 — Blogger كيرجّع الـsrc بـ &amp; بدل &، والـCDN ديال The Guardian
+   (i.guim.co.uk) كيتحقق من التوقيع (?s=...). إلا وصل الـ&HTML entity
+   التوقيع كيتكسّر → 401 "missing signature" → الصورة ما كتتحمّلش
+   → الريل كيدوز للخبر اللي من بعدو، ولا كيتصنع بلا صورة.
+   لهذا: نفكّو الـentities قبل ما نبنيو الـURL. */
+function decodeAttr(value) {
+  return String(value || "")
+    .replace(/&amp;/gi, "&")
+    .replace(/&#0*38;/gi, "&")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#0*39;|&apos;/gi, "'")
+    .replace(/\s+/g, "");
+}
+
 function imagesFromHtml(html) {
   const out = [];
   const re = /<img[^>]+src=["']([^"']+)["']/gi;
   let match;
   while ((match = re.exec(String(html || "")))) {
     try {
-      const url = new URL(match[1]);
+      const url = new URL(decodeAttr(match[1]));
       if (url.protocol === "https:" && !SKIP_IMAGE.test(`${url.pathname}${url.href}`)) {
         out.push(url.toString());
       }

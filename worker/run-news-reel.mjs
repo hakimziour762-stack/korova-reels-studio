@@ -51,14 +51,30 @@ async function saveSeen(seen) {
   await writeFile(STATE_PATH, `${JSON.stringify({ ids }, null, 2)}\n`, "utf8");
 }
 
+const IMAGE_MAGIC = new Set([0xff, 0xd8]);   // JPEG SOI
+
 async function download(url, dest) {
   const response = await fetch(url, {
-    headers: { "User-Agent": "KorovaNewsReels/1.0" },
+    headers: {
+      "User-Agent": "Mozilla/5.0 (compatible; KorovaNewsReels/1.0)",
+      "Accept": "image/avif,image/webp,image/jpeg,image/png,image/*;q=0.8",
+    },
     signal: AbortSignal.timeout(60_000),
     redirect: "follow",
   });
   if (!response.ok) throw new Error(`Image HTTP ${response.status}`);
-  await writeFile(dest, Buffer.from(await response.arrayBuffer()));
+  const type = String(response.headers.get("content-type") || "").toLowerCase();
+  const buffer = Buffer.from(await response.arrayBuffer());
+  /* 🆕 v2.4 — بعض الـCDNs كترجع صفحة HTML بـ200 بدل صورة (403/401 صفحة).
+     بلا هاد الفحص، ffmpeg كيطيح من بعد بمُدخل خايب. */
+  if (!type.startsWith("image/") || buffer.length < 2048) {
+    throw new Error(`Not an image (${type || "no content-type"}, ${buffer.length}B)`);
+  }
+  if (!(IMAGE_MAGIC.has(buffer[0]) && IMAGE_MAGIC.has(buffer[1])) &&
+      !(buffer[0] === 0x89 && buffer[1] === 0x50)) {
+    throw new Error("Not a JPEG/PNG payload");
+  }
+  await writeFile(dest, buffer);
 }
 
 /* 🆕 صورة بديلة: إلا الخبر ما عندوش صورة، نصنعو بطاقة عنوان.
