@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, writeFileSync } from "node:fs";
 import { S3Client, HeadObjectCommand, ListObjectsV2Command } from "@aws-sdk/client-s3";
 import { sendAlertEmail } from "./monitor-mailer.mjs";
+import { readActionsRuns, previousMonitorRun } from "./monitor-actions-history.mjs";
 
 const REPO = process.env.GITHUB_REPOSITORY || "hakimziour762-stack/korova-reels-studio";
 const PUBLISHER_REPO = (process.env.PUBLISHER_REPO || "hakimziour762-stack/korova-publisher").trim();
@@ -503,7 +504,7 @@ async function checkStorageAndRepoHygiene() {
 }
 
 /* 7) فحص Workflows الريلز + الحارس الذاتي للنظام المراقب نفسه */
-async function checkReelsWorkflowsAndSelfWatch() {
+async function checkReelsWorkflows() {
   const ghToken = (process.env.GITHUB_TOKEN || "").trim();
   const headers = {
     Accept: "application/vnd.github+json",
@@ -512,7 +513,7 @@ async function checkReelsWorkflowsAndSelfWatch() {
   if (ghToken) headers.Authorization = `Bearer ${ghToken}`;
 
   try {
-    const res = await fetchJson(`https://api.github.com/repos/${REPO}/actions/runs?per_page=40`, { headers });
+    const res = await readActionsRuns(fetchJson, `https://api.github.com/repos/${REPO}/actions/runs?per_page=40`, headers);
     if (!res.ok || !Array.isArray(res.data?.workflow_runs)) {
       recordProblem("GitHub API (مراقبة الـWorkflows)", `تعذّر فحص تشغيلات ${REPO} (HTTP ${res.status})`);
       return;
@@ -543,34 +544,35 @@ async function checkReelsWorkflowsAndSelfWatch() {
       }
     }
 
-    // حراسة المراقب نفسه: هل تعطل أو تأخر التشغيل السابق لـ system-monitor.yml؟
-    const curRunId = String(process.env.GITHUB_RUN_ID || "").trim();
-    const prevMonitorRuns = runs.filter(
-      (r) => r.path === ".github/workflows/system-monitor.yml" && r.status === "completed" && String(r.id) !== curRunId
-    );
-    if (prevMonitorRuns.length > 0) {
-      const prev = prevMonitorRuns[0];
-      const prevGapH = hoursSince(prev.created_at);
-      if (["failure", "timed_out", "startup_failure"].includes(prev.conclusion)) {
-        recordProblem(
-          "نظام المراقبة نفسه (Self-Watch)",
-          `التشغيل السابق لنظام المراقبة فشل (${prev.conclusion}) بتاريخ ${prev.created_at} قبل أن يعود الآن`,
-          `راجع سبب العطل: ${prev.html_url}`
-        );
-      } else if (prevGapH > MAX_MONITOR_GAP_HOURS) {
-        recordProblem(
-          "نظام المراقبة نفسه (Self-Watch)",
-          `انقطع نظام المراقبة لمدة ${prevGapH.toFixed(1)} ساعة (أكبر من ${MAX_MONITOR_GAP_HOURS}h) قبل هذه الدورة`,
-          "تأكد أن جدول GitHub Actions لم يتوقف أو يتأخر"
-        );
-      } else {
-        recordOk("نظام المراقبة نفسه (Self-Watch)", `منتظم — آخر دورة سابقة (${prev.conclusion}) منذ ${prevGapH.toFixed(1)}h`);
-      }
+  } catch (err) {
+    recordProblem("فحص Workflows الريلز", sanitizeMessage(err?.message || err));
+  }
+}
+
+async function checkMonitorSelfWatch() {
+  const token = (process.env.GITHUB_TOKEN || "").trim();
+  const headers = { Accept: "application/vnd.github+json", "User-Agent": "korova-system-monitor" };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const label = "نظام المراقبة نفسه (Self-Watch)";
+  const url = `https://api.github.com/repos/${REPO}/actions/workflows/system-monitor.yml/runs?per_page=30`;
+  try {
+    const res = await readActionsRuns(fetchJson, url, headers);
+    if (!res.ok || !Array.isArray(res.data?.workflow_runs)) {
+      recordProblem(label, `تعذّرت قراءة سجل المراقب (HTTP ${res.status})؛ حالة الجدولة غير معروفة`, "تحقق من Actions: Read وحد GitHub API");
+      return;
+    }
+    const { previous, gapHours } = previousMonitorRun(res.data.workflow_runs, process.env.GITHUB_RUN_ID);
+    if (!previous) {
+      recordOk(label, "لم يظهر تشغيل سابق مكتمل في السجل المقروء");
+    } else if (["failure", "timed_out", "startup_failure"].includes(previous.conclusion)) {
+      recordProblem(label, `التشغيل السابق فشل (${previous.conclusion}) بتاريخ ${previous.created_at}`, `راجع: ${previous.html_url}`);
+    } else if (gapHours > MAX_MONITOR_GAP_HOURS) {
+      recordProblem(label, `الفاصل بين التشغيلين ${gapHours.toFixed(1)} ساعة (أكبر من ${MAX_MONITOR_GAP_HOURS}h)`, "راجع أوقات التشغيل الفعلية في Actions؛ هذا لا يعني أن المراقب متوقف الآن");
     } else {
-      recordOk("نظام المراقبة نفسه (Self-Watch)", "أول تشغيل مسجّل لنظام المراقبة");
+      recordOk(label, `الفاصل منذ التشغيل السابق ${gapHours.toFixed(1)}h (${previous.conclusion})`);
     }
   } catch (err) {
-    recordProblem("فحص Workflows والحارس الذاتي", sanitizeMessage(err?.message || err));
+    recordProblem(label, sanitizeMessage(err?.message || err));
   }
 }
 
@@ -655,7 +657,8 @@ async function main() {
     checkKorovaPublisher(),
     checkMetaTokens(),
     checkStorageAndRepoHygiene(),
-    checkReelsWorkflowsAndSelfWatch(),
+    checkReelsWorkflows(),
+    checkMonitorSelfWatch(),
   ]);
 
   console.log(`\n=== SUMMARY: ${okChecks.length} OK, ${problems.length} PROBLEMS ===`);
