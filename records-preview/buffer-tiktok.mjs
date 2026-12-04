@@ -81,8 +81,10 @@ export async function submitTikTok({ apiKey, handle, loadVideo, text, request = 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   try {
     const data = JSON.parse(await readFile(process.argv[2], 'utf8'));
+    const videoPath = process.argv[3] ?? 'records-preview/output/korova-preview.mp4';
+    if (!['records-preview/output/korova-preview.mp4', 'news-reel.mp4'].includes(videoPath)) throw new Error('Unknown rendered video path');
     const result = await submitTikTok({ apiKey: process.env.BUFFER_API_KEY, handle: process.env.BUFFER_TIKTOK_HANDLE,
-      loadVideo: () => readFile('records-preview/output/korova-preview.mp4'), text: `${data.title}\n\n${data.caption}` });
+      loadVideo: () => readFile(videoPath), text: `${data.title}\n\n${data.caption}` });
     console.log('Buffer accepted the post; TikTok delivery is not verified:', JSON.stringify(result));
     if (process.env.GITHUB_STEP_SUMMARY) {
       const { appendFile } = await import('node:fs/promises');

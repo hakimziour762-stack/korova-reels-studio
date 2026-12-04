@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile, stat } from "node:fs/promises";
+import { appendFile, copyFile, mkdir, mkdtemp, readFile, rm, writeFile, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,6 +8,7 @@ import { fetchLatestNews } from "./news-source.mjs";
 import { newsCaption, publishFacebookReel, publishInstagramReel } from "./news-publish.mjs";
 import { uploadNewsReel } from "./news-storage.mjs";
 import { publishViaCloudflare } from "./news-bridge.mjs";
+import { newsTikTokReady } from "./news-tiktok-handoff.mjs";
 /* 🆕 v2.0 — اختيار الخبر: أحدث + أولوية للأندية/المنتخبات/المؤسسات + ضمان صورة */
 import { pickTopStory, cleanText } from "./news-priority.mjs";
 
@@ -471,6 +472,16 @@ async function main() {
       videoUrl: stored.videoUrl,
       ...published,
     }, null, 2));
+    if (process.env.NEWS_TIKTOK_HANDOFF === "1" && process.env.GITHUB_OUTPUT) {
+      if (newsTikTokReady(published, useBridge)) {
+        const dir = await mkdtemp(path.join(os.tmpdir(), "korova-news-buffer-"));
+        const handoff = path.join(dir, "metadata.json");
+        await writeFile(handoff, JSON.stringify({ title: item.title, caption }), { mode: 0o600 });
+        await appendFile(process.env.GITHUB_OUTPUT, `buffer_handoff=${handoff}\n`);
+      } else {
+        console.warn("::warning::TikTok not sent: a fresh Facebook and Instagram publication was not confirmed.");
+      }
+    }
   } finally {
     if (once) await rm(workDir, { recursive: true, force: true }).catch(() => {});
   }

@@ -85,7 +85,7 @@ jobs:
             echo "الملف صغير بزاف ($sz بايت) — Upload MP3 حقيقي"
             exit 1
           fi
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: data/news-reels-seen.json
           key: news-reels-seen-v2-${{ github.run_id }}
@@ -102,7 +102,24 @@ jobs:
           cp assets/fonts/*.ttf "$HOME/.local/share/fonts/" 2>/dev/null || true
           fc-cache -f
       - name: Render (and publish Facebook if AUTO_PUBLISH=1)
+        id: publish_news
+        env:
+          NEWS_TIKTOK_HANDOFF: ${{ github.event_name == 'schedule' && vars.NEWS_TIKTOK_ENABLED == '1' && '1' || '0' }}
         run: node worker/run-news-reel.mjs
+      # Persist news dedup even if the independent TikTok step below fails.
+      - name: Save news dedup state before TikTok
+        if: ${{ hashFiles('data/news-reels-seen.json') != '' }}
+        uses: actions/cache/save@v4
+        with:
+          path: data/news-reels-seen.json
+          key: news-reels-seen-v2-${{ github.run_id }}
+      - name: Send the same News reel to TikTok via Buffer
+        if: ${{ steps.publish_news.outputs.buffer_handoff != '' }}
+        env:
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          BUFFER_TIKTOK_HANDLE: ${{ vars.BUFFER_TIKTOK_HANDLE }}
+          BUFFER_HANDOFF: ${{ steps.publish_news.outputs.buffer_handoff }}
+        run: node records-preview/buffer-tiktok.mjs "$BUFFER_HANDOFF" news-reel.mp4
       - name: Clean private temp audio
         if: always()
         run: rm -rf "${PRIVATE_AUDIO_DIR:-/tmp/korova-private-audio}"
