@@ -13,6 +13,10 @@ on:
         description: 'Publish after review of rights'
         type: boolean
         default: true
+      publish_tiktok:
+        description: 'Send the same new Records reel to TikTok after Facebook and Instagram'
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -45,6 +49,22 @@ jobs:
       PRIVATE_AUDIO_DIR: /tmp/korova-private-audio
       SELECTED: ${{ inputs.section }}
     steps:
+      - name: Check manual Records three-platform publish settings
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_tiktok }}
+        env:
+          RECORDS_PUBLISH: ${{ inputs.publish && '1' || '0' }}
+          TIKTOK_ENABLED: ${{ vars.RECORDS_TIKTOK_ENABLED }}
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          BUFFER_TIKTOK_HANDLE: ${{ vars.BUFFER_TIKTOK_HANDLE }}
+        run: |
+          if [[ "$RECORDS_PUBLISH" != 1 ]]; then
+            echo "::error::Select publish as well as publish_tiktok. No publication attempted."
+            exit 1
+          fi
+          if [[ "$TIKTOK_ENABLED" != 1 || -z "${BUFFER_API_KEY//[[:space:]]/}" || ! "$BUFFER_TIKTOK_HANDLE" =~ ^@?[a-zA-Z0-9_.]{2,32}$ ]]; then
+            echo "::error::Set RECORDS_TIKTOK_ENABLED=1, BUFFER_API_KEY and BUFFER_TIKTOK_HANDLE first. No publication attempted."
+            exit 1
+          fi
       - uses: actions/checkout@v4
         with:
           lfs: true
@@ -117,9 +137,14 @@ jobs:
       - name: Publish via Worker
         id: publish_records
         env:
-          RECORDS_TIKTOK_HANDOFF: ${{ github.event_name == 'schedule' && vars.RECORDS_TIKTOK_ENABLED == '1' && '1' || '0' }}
+          RECORDS_TIKTOK_HANDOFF: ${{ vars.RECORDS_TIKTOK_ENABLED == '1' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish && inputs.publish_tiktok)) && '1' || '0' }}
         if: ${{ (github.event_name == 'schedule' && vars.RECORDS_AUTO_ENABLED == '1') || inputs.publish == true }}
         run: node records-preview/publish-records.mjs
+      - name: Explain missing Records TikTok handoff for manual publish
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_tiktok && steps.publish_records.outputs.buffer_handoff == '' }}
+        run: |
+          echo "::error::Nothing sent to TikTok: no new fully confirmed Records reel. Check Publish via Worker for existing lock or duplicate; do not replay blindly."
+          exit 1
       - name: Send the same Records reel to TikTok via Buffer
         if: ${{ steps.publish_records.outputs.buffer_handoff != '' }}
         env:
