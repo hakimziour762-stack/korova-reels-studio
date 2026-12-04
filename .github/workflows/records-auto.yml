@@ -115,5 +115,15 @@ jobs:
           path: records-preview/output/korova-preview.mp4
           retention-days: 1
       - name: Publish via Worker
+        id: publish_records
+        env:
+          RECORDS_TIKTOK_HANDOFF: ${{ github.event_name == 'schedule' && vars.RECORDS_TIKTOK_ENABLED == '1' && '1' || '0' }}
         if: ${{ (github.event_name == 'schedule' && vars.RECORDS_AUTO_ENABLED == '1') || inputs.publish == true }}
         run: node records-preview/publish-records.mjs
+      - name: Send the same Records reel to TikTok via Buffer
+        if: ${{ steps.publish_records.outputs.buffer_handoff != '' }}
+        env:
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          BUFFER_TIKTOK_HANDLE: ${{ vars.BUFFER_TIKTOK_HANDLE }}
+          BUFFER_HANDOFF: ${{ steps.publish_records.outputs.buffer_handoff }}
+        run: node records-preview/buffer-tiktok.mjs "$BUFFER_HANDOFF"

@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { readFile, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { appendFile, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
 import { uploadNewsReel } from '../worker/news-storage.mjs';
 import { publishRecords } from './records-bridge.mjs';
 
@@ -135,3 +136,12 @@ if (result && result.success === false) {
   throw new Error(`Records bridge publish failed: ${JSON.stringify(result).slice(0, 400)}`);
 }
 console.log(JSON.stringify({ id, success: true, deduplicated: !!result?.deduplicated, result }));
+
+// Hand off only a newly accepted Meta reel from the scheduled Records workflow.
+// The existing atomic lock blocks retries before this point. No backfill or manual dispatch.
+if (process.env.RECORDS_TIKTOK_HANDOFF === '1' && process.env.GITHUB_OUTPUT && !result?.deduplicated) {
+  const dir = await mkdtemp(path.join(tmpdir(), 'korova-records-buffer-'));
+  const file = path.join(dir, 'metadata.json');
+  await writeFile(file, JSON.stringify({ title, caption }), { mode: 0o600 });
+  await appendFile(process.env.GITHUB_OUTPUT, `buffer_handoff=${file}\n`);
+}
