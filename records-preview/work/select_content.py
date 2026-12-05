@@ -160,10 +160,10 @@ def build_for_league(lg, kind, season, round_, players):
     return cards
 
 
-def build_live():
+def build_live(kind=None):
     day = datetime.date.today()
     idx = day.toordinal()
-    kind = ["scorers", "assists"][idx % 2]
+    kind = kind or ["scorers", "assists"][idx % 2]
 
     # نحاول حتى 4 دوريات بالتالي — دوري بلا أسماء معروفة = يتخطى
     for attempt in range(4):
@@ -228,6 +228,14 @@ def build_topic():
     return cards, section
 
 
+def resolve_manual_content(mode):
+    if mode in ("scorers", "assists"):
+        return build_live(mode)
+    if mode == "documented_topic":
+        return build_topic()
+    raise ValueError("Unknown Records content mode: %s" % mode)
+
+
 def main():
     day = datetime.date.today()
     idx = day.toordinal()
@@ -235,9 +243,18 @@ def main():
     today = stream[idx % len(stream)]
     cards = None
     section = None
+    mode = os.environ.get("RECORDS_CONTENT_MODE", "auto").strip() or "auto"
+
+    if mode != "auto":
+        try:
+            cards, section = resolve_manual_content(mode)
+            print("MANUAL:", mode, "→", section["id"], "|", section["title"])
+        except (RuntimeError, ValueError) as exc:
+            raise SystemExit("NO RENDER: %s unavailable (%s); no other content substituted" % (mode, exc)) from exc
 
     # 1) المصدر الرئيسي لليوم، ثم 2) المصدر الآخر، ثم 3) السابق — ما يحبسش أبداً
-    for src in (today, "topic" if today != "topic" else "scorers"):
+    sources = (today, "topic" if today != "topic" else "scorers") if mode == "auto" else ()
+    for src in sources:
         try:
             if src == "topic":
                 cards, section = build_topic()

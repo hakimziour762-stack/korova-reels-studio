@@ -4,11 +4,11 @@ on:
         - cron: '10 11,17 * * *'
   workflow_dispatch:
     inputs:
-      section:
-        description: 'Section'
+      content_mode:
+        description: 'Auto rotation, live statistics, or a documented topic'
         type: choice
-        default: stadiums
-        options: [stadiums, quotes, tactics]
+        default: auto
+        options: [auto, scorers, assists, documented_topic]
       publish:
         description: 'Publish after review of rights'
         type: boolean
@@ -47,7 +47,7 @@ jobs:
       PRIVATE_ASSETS_KEY_ID: ${{ secrets.PRIVATE_ASSETS_KEY_ID }}
       PRIVATE_ASSETS_SECRET: ${{ secrets.PRIVATE_ASSETS_SECRET }}
       PRIVATE_AUDIO_DIR: /tmp/korova-private-audio
-      SELECTED: ${{ inputs.section }}
+      RECORDS_CONTENT_MODE: ${{ inputs.content_mode || 'auto' }}
     steps:
       - name: Check manual Records three-platform publish settings
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_tiktok }}
@@ -80,18 +80,6 @@ jobs:
           npm install @aws-sdk/client-s3 --no-save --no-audit --no-fund
       - name: Fetch private audio from R2
         run: node scripts/fetch-private-assets.mjs --target=records
-      - name: Choose section
-        run: |
-          if [ -n "$SELECTED" ]; then
-            echo "RECORDS_SECTION=$SELECTED" >> "$GITHUB_ENV"
-          else
-            python3 - <<'PY' >> "$GITHUB_ENV"
-          from datetime import datetime, timedelta, timezone
-          t = datetime.now(timezone.utc) + timedelta(hours=1)
-          i = (t.date().toordinal()*2 + (t.hour >= 17)) % 3
-          print('RECORDS_SECTION=' + ['stadiums','quotes','tactics'][i])
-          PY
-          fi
       - name: Cache date
         id: date
         run: echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
