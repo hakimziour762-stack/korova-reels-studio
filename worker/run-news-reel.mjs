@@ -423,8 +423,7 @@ async function main() {
     };
 
     if (!publish) {
-      seen.add(String(item.id));
-      await saveSeen(seen);
+      // A preview is not a publication; leave this story eligible for the next live run.
       console.log(JSON.stringify({ ...result, note: "AUTO_PUBLISH=0 — rendered only" }, null, 2));
       return;
     }

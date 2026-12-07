@@ -193,6 +193,7 @@ def build_live(kind=None):
             "date": day.isoformat(),
             "cards": len(cards),
             "league": lg["name"],
+            "season": season,
             "kind": kind,
         }
         return cards, section

@@ -89,6 +89,8 @@ jobs:
           key: records-auto-photo-${{ runner.os }}-${{ steps.date.outputs.day }}-${{ github.run_id }}
           restore-keys: |
             records-auto-photo-${{ runner.os }}-
+      - name: Verify date-independent Records deduplication
+        run: node --test tests/records-identity.test.mjs
       - name: Build reel
         run: bash records-preview/render.sh
       - name: Ensure audio stream for Reels
