@@ -19,7 +19,7 @@ export function recordsIdentity({ section, sectionId, rawSectionId, cardsJson })
   return {
     cards, id, lockKey: `records-lock-v2/${id}.json`,
     legacyPrefix: `records-lock/korova-records-${sectionId}-`,
-    legacyHash: digest(`${rawSectionId || sectionId}|${section.title || ''}|${cardsJson}`).slice(0, 10),
+    legacyHash: digest(`${rawSectionId || sectionId}|${section.legacyTitle || section.title || ''}|${cardsJson}`).slice(0, 10),
   };
 }
 

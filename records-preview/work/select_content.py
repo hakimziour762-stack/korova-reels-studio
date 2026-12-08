@@ -3,7 +3,7 @@
 #   يجيب البيانات الحيّة من ووركر كوروفا (هدّافون/صنّاع لكل دوري) ويكتب cards.json + section.json.
 #   كل تشغيلة = دوري + نوع مختلف؛ وإذا لقى أقل من 5 أسماء قابلة للتصوير كيتخطى للدوري الموالي.
 #   الأسماء: ar.wikipedia (عنوان ثم بحث) ثم Wikidata — مع تطبيع عربي (دونيلول→دونيل).
-#   الفشل الآمن: يبقى المحتوى السابق + قسم كلاسيكي بالتناوب — الريلز ما يحبسش أبداً.
+#   إذا فشل جلب المحتوى الحي والموضوع الموثق، لا نعيد نشر بيانات قديمة.
 import json
 import os
 import re
@@ -11,6 +11,7 @@ import time
 import datetime
 import urllib.parse
 import urllib.request
+from records_titles import cover_title, live_copy, topic_copy
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WORKER = (os.environ.get("KOROVA_MATCH_WORKER") or "https://korovasa.hakimziour762.workers.dev").rstrip("/")
@@ -25,10 +26,9 @@ LEAGUES = [
     {"id": "53", "name": "الدوري الفرنسي", "en": "ligue-1"},
     {"id": "516", "name": "الدوري الجزائري", "en": "algeria"},
     {"id": "77", "name": "كأس العالم", "en": "world-cup"},
-    {"id": "9806", "name": "دوري الأمم الأوروبية", "en": "nations-league"},
+    {"id": "9806", "name": "دوري الأمم الأوروبية", "label": "دوري الأمم الأوروبية (المستوى الأول)", "en": "nations-league"},
     {"id": "526", "name": "دوري أبطال أفريقيا", "en": "caf-cl"},
 ]
-CLASSIC_SECTIONS = ["stadiums", "quotes", "tactics"]
 
 # ── بنك المواضيع المُوثَّقة (topics.json): مصدرين فأكثر لكل رقم + تاريخ تحديث ──
 try:
@@ -127,7 +127,15 @@ def talk_of(p, kind):
     return "، ".join(bits) + (" مع %s هذا الموسم." % team if team else " هذا الموسم.")
 
 
-def build_for_league(lg, kind, season, round_, players):
+def records_title(league, kind, stats, cards=()):
+    label = league.get("label") or league["name"]
+    raw = str(stats.get("season") or "").strip()
+    season = raw if re.fullmatch(r"20\d{2}(?:[/–-]20\d{2})?", raw) else ""
+    title, deck = live_copy(label, kind, cards, season)
+    return title, deck, season
+
+
+def build_for_league(lg, kind, season, players):
     cards = []
     for p in players[:12]:
         if len(cards) >= 5:
@@ -135,12 +143,13 @@ def build_for_league(lg, kind, season, round_, players):
         name_ar = str(p.get("player_name") or "").strip()
         if not name_ar or not p.get("team_name"):
             continue
-        name_en = resolve_en(name_ar)
-        if not name_en:
-            continue
         val = p.get("goals") if kind == "scorers" else p.get("assists")
+        if not re.fullmatch(r"[0-9]+", str(val)) or int(val) < 1:
+            continue
+        # Keep the ranking even when a photograph cannot be found.
+        name_en = resolve_en(name_ar) or ""
         cards.append({
-            "tag": "LIVE · %s %s" % ("هدافو" if kind == "scorers" else "صنّاع أهداف", lg["name"]),
+            "tag": "أرقام · %s" % (lg.get("label") or lg["name"]),
             "n": str(val or 0),
             "unit": "هدفًا" if kind == "scorers" else "صناعة",
             "name": name_ar,
@@ -152,10 +161,9 @@ def build_for_league(lg, kind, season, round_, players):
                 "pen": int(p.get("penalty_goals") or 0),
                 "team": str(p.get("team_name") or ""),
             }, kind),
-            "src": ("%s %s · بعد الجولة %s" % (lg["name"], season, round_)) if season
-                   else ("%s · بعد الجولة %s" % (lg["name"], round_)),
+            "src": " · ".join(filter(None, (lg.get("label") or lg["name"], season, "FotMob"))),
             "photoKind": "match",
-            "photoSearch": name_en + " football",
+            "photoSearch": name_en + " soccer" if name_en else "",
         })
     return cards
 
@@ -165,30 +173,31 @@ def build_live(kind=None):
     idx = day.toordinal()
     kind = kind or ["scorers", "assists"][idx % 2]
 
-    # نحاول حتى 4 دوريات بالتالي — دوري بلا أسماء معروفة = يتخطى
+    # نحاول حتى 4 دوريات بالتالي — دوري بلا أرقام كافية = يتخطى
     for attempt in range(4):
         lg = LEAGUES[(idx // 2 + attempt) % len(LEAGUES)]
         sc = get_json(WORKER + "/?type=topscorers&league=" + lg["id"] + "&t=" + str(idx))
         if not sc or not sc.get("success"):
             continue
         st = get_json(WORKER + "/?type=standings&league=" + lg["id"] + "&t=" + str(idx))
-        standings = (st or {}).get("standings") or []
-        round_ = max([int(r.get("played") or 0) for r in standings] or [0])
+        # Table matches played are not a competition round. A table's season
+        # is retained for existing dedup identity, not displayed as stats provenance.
         season = (st or {}).get("season") or sc.get("season") or ""
+        _, _, stats_season = records_title(lg, kind, sc)
         players = sc.get("topscorers") if kind == "scorers" else sc.get("topassists")
         players = [p for p in (players or []) if p.get("player_name") and p.get("team_name")]
         if len(players) < 5:
             continue
-        cards = build_for_league(lg, kind, season, round_, players)
+        cards = build_for_league(lg, kind, stats_season, players)
         if len(cards) != 5:
             print("skip:", lg["name"], "(%d/5)" % len(cards))
             continue
-        title_word = "هدافو" if kind == "scorers" else "صنّاع أهداف"
-        title = ("%s %s %s — بعد الجولة %s" % (title_word, lg["name"], season, round_)) if season \
-                else ("%s %s — بعد الجولة %s" % (title_word, lg["name"], round_))
+        title, deck, _ = records_title(lg, kind, sc, cards)
         section = {
             "id": kind,
             "title": title,
+            "coverTitle": cover_title(title),
+            "deck": deck,
             "sourceUrl": "https://www.fotmob.com/leagues/%s" % lg["id"],
             "date": day.isoformat(),
             "cards": len(cards),
@@ -216,9 +225,13 @@ def build_topic():
         cards.append(c)
     if not cards:
         raise RuntimeError("topic without cards")
+    title, deck = topic_copy(topic)
     section = {
         "id": "topics",
-        "title": str(topic.get("title") or "أرقام KOROVA"),
+        "title": title,
+        "legacyTitle": str(topic.get("title") or "أرقام KOROVA"),
+        "coverTitle": cover_title(title),
+        "deck": deck,
         "sourceUrl": str(topic.get("sourceUrl") or "https://www.fifa.com/"),
         "date": day.isoformat(),
         "cards": len(cards),
@@ -261,7 +274,7 @@ def main():
                 cards, section = build_topic()
                 print("TOPIC:", section["id"], "|", section["title"])
             else:
-                cards, section = build_live()
+                cards, section = build_live(src)
                 print("LIVE:", section["id"], "|", section["title"])
             break
         except Exception as e:
@@ -270,17 +283,7 @@ def main():
             section = None
 
     if cards is None:
-        with open(os.path.join(HERE, "cards.json"), encoding="utf-8") as f:
-            cards = json.load(f)
-        if not (isinstance(cards, list) and len(cards) >= 1):
-            raise SystemExit("NO RENDER: لا محتوى حي ولا مواضيع ولا بطاقات سابقة")
-        section = {
-            "id": CLASSIC_SECTIONS[day.toordinal() % len(CLASSIC_SECTIONS)],
-            "title": str(cards[0].get("tag") or "أرقام اليوم").split("·")[-1].strip() or "أرقام اليوم",
-            "sourceUrl": os.environ.get("RECORDS_SOURCE_URL", "https://korovasa.blogspot.com/").strip(),
-            "date": day.isoformat(),
-            "cards": len(cards),
-        }
+        raise SystemExit("NO RENDER: live data and documented topics unavailable; no stale replay")
 
     with open(os.path.join(HERE, "cards.json"), "w", encoding="utf-8") as f:
         json.dump(cards, f, ensure_ascii=False, indent=2)

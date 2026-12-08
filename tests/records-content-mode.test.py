@@ -1,12 +1,14 @@
 import importlib.util
 import json
 import os
+import sys
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
 file = Path(__file__).resolve().parents[1] / 'records-preview/work/select_content.py'
+sys.path.insert(0, str(file.parent))
 spec = importlib.util.spec_from_file_location('records_content', file)
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)

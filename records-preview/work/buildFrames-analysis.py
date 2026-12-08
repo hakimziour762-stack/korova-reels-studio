@@ -79,12 +79,16 @@ def build(i, it):
     PH = 625
 
     num = mono(it["n"], 114, GOLD, MONOB_LATIN)
-    unit = ar(it["unit"], 34, WHITE, font=FONT_R)
+    unit_label = {"هدفًا": "الأهداف", "صناعة": "التمريرات الحاسمة"}.get(it["unit"], it["unit"])
+    unit = ar(unit_label, 34, WHITE, font=FONT_R)
     NW = CW - 50 - num.width - 46
     name = ar(it["name"], 54, WHITE, wrap=max(260, NW), linesp=1.24)
     place = ar(it.get("place", ""), 26, GREY, font=FONT_R)
     talk = ar(it["talk"], 40, (232, 234, 240, 255), wrap=CW - 96, font=FONT_B, linesp=1.52)
-    src = ar("المصدر: " + str(it.get("src", "KOROVA")), 22, GREY, wrap=CW - 96, font=FONT_R)
+    src_text = "المصدر: " + str(it.get("src", "KOROVA"))
+    if it.get("photoFallbackUsed"):
+        src_text += " · رسم توضيحي"
+    src = ar(src_text, 22, GREY, wrap=CW - 96, font=FONT_R)
 
     py = HEAD + 6
     BLOCK = py + PH + 32

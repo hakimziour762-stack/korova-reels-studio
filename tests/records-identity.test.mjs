@@ -33,3 +33,11 @@ test('deployment respects identical content attempted under any legacy date, wit
   assert.equal(await hasLegacyRecordsAttempt({ list: async () => ({}), legacyPrefix, legacyHash }), false);
   await assert.rejects(hasLegacyRecordsAttempt({ list: async () => ({ IsTruncated: true }), legacyPrefix, legacyHash }), /Incomplete/);
 });
+
+
+test('reviewed archive title keeps older locks discoverable without changing the stable ID', () => {
+  const old = make({kind:'topic', topic:'same', title:'original title'});
+  const revised = make({kind:'topic', topic:'same', title:'new non-spoiler title', legacyTitle:'original title'});
+  assert.equal(revised.legacyHash, old.legacyHash);
+  assert.equal(revised.id, old.id);
+});

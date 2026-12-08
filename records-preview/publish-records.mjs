@@ -37,7 +37,7 @@ const video = 'records-preview/output/korova-preview.mp4';
 if ((await stat(video)).size < 10000) throw new Error('Empty or missing video');
 
 const cardsJson = await readFile('records-preview/work/cards.json', 'utf8');
-const { cards, id, lockKey, legacyPrefix, legacyHash } = recordsIdentity({ section, sectionId, rawSectionId, cardsJson });
+const { id, lockKey, legacyPrefix, legacyHash } = recordsIdentity({ section, sectionId, rawSectionId, cardsJson });
 
 const endpoint = new URL(need('AWS_ENDPOINT_URL_S3'));
 if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password) throw new Error('Unsafe S3 endpoint');
@@ -93,36 +93,12 @@ try {
 const sourceUrl = String(section.sourceUrl || process.env.PUBLIC_BASE_URL || 'https://korovasa.blogspot.com').trim();
 const title = String(section.title).trim();
 
-// بناء وصف مختصر ومفهوم من البطاقات مع الحرص على عدم تكرار العنوان حرفياً داخل caption
-// لأن buildReelCaption في korova fb.txt تحذف النص الإضافي إذا احتوى العنوان نفسه.
-const badges = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣'];
-const summaryLines = cards.slice(0, 5).map((c, idx) => {
-  const num = String(c?.n || '').trim();
-  const unit = String(c?.unit || '').trim();
-  const name = String(c?.name || '').trim();
-  const place = String(c?.place || '').trim();
-  const head = [name, [num, unit].filter(Boolean).join(' ')].filter(Boolean).join(': ');
-  return `${badges[idx] || '•'} ${head}${place ? ` (${place})` : ''}`;
-}).filter(Boolean);
-
+// Use the same editorial context as the cover. Leave the result inside the reel.
 const srcHost = (() => {
   try { return new URL(sourceUrl).hostname.replace(/^www\./, ''); } catch { return sourceUrl; }
 })();
-const footer = `👇 شكون الرقم اللي صدمك أكثر؟ اكتب رأيك في التعليقات!\n\n📌 المصدر: ${srcHost}`;
-const budget = Math.max(0, 480 - footer.length - 40);
-let keptLines = [];
-let used = 0;
-for (const line of summaryLines) {
-  if (used + line.length + 1 > budget) break;
-  keptLines.push(line);
-  used += line.length + 1;
-}
-const captionParts = [];
-if (keptLines.length) {
-  captionParts.push('أبرز الأرقام الموثّقة في هذا المقطع:\n' + keptLines.join('\n'));
-}
-captionParts.push(footer);
-const caption = captionParts.join('\n\n').slice(0, 480);
+const deck = String(section.deck || '').trim();
+const caption = [deck, `المصدر: ${srcHost}`].filter(Boolean).join('\n\n').slice(0, 480);
 
 const result = await publishRecords({
   id,

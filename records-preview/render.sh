@@ -19,20 +19,15 @@ eval "$(python3 - <<'PY'
 import json, os, shlex
 sec = json.load(open("section.json", encoding="utf-8"))
 cards = json.load(open(os.environ["CARDS_JSON"], encoding="utf-8"))
-n = len(cards)
 title = str(sec.get("title") or "أرقام اليوم").strip()
 cat = str(sec.get("category") or "").strip()
 kind = str(sec.get("kind") or "").strip()
 ep = cat if cat else ("أرقام الدوري" if kind in ("scorers", "assists") else "أرقام اليوم")
-if n == 1:
-    sub = "حقيقة موثّقة بالأرقام — شاهد للنهاية"
-elif n == 2:
-    sub = "حقيقتان بالأرقام — شاهد حتى البطاقة الثانية"
-else:
-    sub = f"{n} أرقام موثّقة بالمصادر — الأخير يصدمك"
+cover = str(sec.get("coverTitle") or title).strip()
+sub = str(sec.get("deck") or "الأرقام ومصادرها").strip()
 print("export SECTION_TITLE=" + shlex.quote(title))
 print("export INTRO_EP=" + shlex.quote(ep))
-print("export INTRO_T=" + shlex.quote(title))
+print("export INTRO_T=" + shlex.quote(cover))
 print("export INTRO_S=" + shlex.quote(sub))
 print("export INTRO_BG=" + shlex.quote(cards[0]["photo"]))
 PY

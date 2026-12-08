@@ -1,9 +1,10 @@
 import os, json, re, html, unicodedata, urllib.parse, urllib.request, time, hashlib
 from pathlib import Path
 from io import BytesIO
-from PIL import Image, ImageOps
+from PIL import Image, ImageOps, ImageDraw
 
 UA = 'KorovaRecords/1.0 (automated football images)'
+OTHER_SPORT = re.compile(r'american football|gridiron|\bnfl\b|\bncaa football\b|super bowl|quarterback|touchdown|rugby|baseball|basketball|ice hockey|كرة القدم الأمريكية', re.I)
 KEYWORDS = re.compile(r'celebrat(?:e[ds]?|ing|ion)|jubel|celebrando|celebracion|celebração', re.I)
 NAMES = {'إيرلينغ هالاند':'Erling Haaland', 'رافينيا':'Raphinha', 'غوستاڤو ڤاريلي':'Gustavo Varela', 'نيكلاس فولكروغ':'Niclas Füllkrug', 'لاسين سينايوكو':'Lassine Sinayoko'}
 
@@ -12,6 +13,7 @@ def normal(s):
     return re.sub(r'[^a-z0-9]+', ' ', ''.join(c for c in s if not unicodedata.combining(c)).lower()).strip()
 
 def valid(name, caption, kind="celebration"):
+    if OTHER_SPORT.search(normal(caption)) or OTHER_SPORT.search(caption or ""): return False
     n, c = normal(name), normal(caption)
     name_ok = bool(n and re.search(r'(?<![a-z0-9])'+re.escape(n)+r'(?![a-z0-9])', c))
     if kind == 'celebration': return bool(name_ok and KEYWORDS.search(caption))
@@ -138,21 +140,35 @@ def save_image(url, dest):
         if min(im.size)<300: raise ValueError('image too small')
         im.save(dest,'JPEG',quality=90)
 
+def neutral_pitch(dest):
+    # Original illustration: no faces, teams or implied archive footage.
+    w, h = 1080, 1920
+    im = Image.new('RGB', (w, h), (10, 34, 28))
+    d = ImageDraw.Draw(im)
+    for i in range(12):
+        d.rectangle((0, i*h//12, w, (i+1)*h//12), fill=(14, 48, 37) if i%2 else (12, 41, 32))
+    ink = (64, 111, 91)
+    d.rectangle((100, 180, 980, 1740), outline=ink, width=6)
+    d.line((100, 960, 980, 960), fill=ink, width=6)
+    d.ellipse((400, 820, 680, 1100), outline=ink, width=6)
+    d.rectangle((310, 180, 770, 430), outline=ink, width=6)
+    d.rectangle((310, 1490, 770, 1740), outline=ink, width=6)
+    im.save(dest, 'JPEG', quality=90)
+
+
 def main():
-    cards=json.load(open('cards.json',encoding='utf-8'))
+    cards=json.loads(Path('cards.json').read_text(encoding='utf-8'))
     tmp=Path(os.environ['PHOTO_TMP_DIR']); tmp.mkdir(parents=True,exist_ok=True)
-    errors=[]
     used=set()
     for i, card in enumerate(cards):
         name=card.get('nameEn') or NAMES.get(card.get('name'), '')
-        if not name: errors.append(f'{card.get("name")}: missing nameEn'); continue
         kind=card.get('photoKind','celebration')
         query=card.get('photoSearch') or name+' goal celebration'
         selected=None
-        for provider in PROVIDERS:
+        for provider in PROVIDERS if name else ():
             try:
                 for url,source,provider_name,caption in provider(name,query,kind):
-                    if not url or url in used: continue
+                    if not url or url in used or not valid(name, caption, kind): continue
                     try:
                         dest=tmp/f'player-{i}.jpg'; save_image(url,dest)
                         selected=(source,provider_name,caption); break
@@ -160,25 +176,13 @@ def main():
             except Exception as exc: print(provider.__name__,exc,flush=True)
             if selected: break
         if not selected:
-            # أخير أخير: صورة محايدة من مزوّد حرّ (ملعب/كرة) مُتحقَّق منها — «ما يحبسش أبداً»
-            fb = card.get('photoFallback') or {'name':'stadium','query':'football stadium night','kind':'stadium'}
-            for provider in PROVIDERS:
-                try:
-                    for url,source,provider_name,caption in provider(fb.get('name','stadium'), fb.get('query','football stadium night'), fb.get('kind','stadium')):
-                        if not url or url in used: continue
-                        try:
-                            dest=tmp/f'player-{i}.jpg'; save_image(url,dest)
-                            selected=(source,provider_name,caption); break
-                        except Exception as exc: print('Image skipped:',exc,flush=True)
-                except Exception as exc: print(provider.__name__,exc,flush=True)
-                if selected: break
-            if selected:
-                card['photoFallbackUsed']=True
-                print(f'{name}: fallback neutral photo ({selected[1]})',flush=True)
-        if not selected: errors.append(f'{name}: no matching {kind} photo'); continue
-        used.add(url)
+            dest=tmp/f'player-{i}.jpg'
+            neutral_pitch(dest)
+            card['photoFallbackUsed']=True
+            selected=('', 'KOROVA illustration', 'كرة قدم — رسم توضيحي، وليس صورة توثيقية')
+        else:
+            used.add(url)
         card.update(photo=str(dest.resolve()),photoKind=kind,photoSource=selected[0],photoCaption=selected[2],focus=0.3)
         print(name,selected[1],selected[0],flush=True)
-    if errors: raise SystemExit('NO RENDER: '+ '; '.join(errors))
     with open(tmp/'cards-live.json','w',encoding='utf-8') as f: json.dump(cards,f,ensure_ascii=False,indent=2)
 if __name__=='__main__': main()
