@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Korova news reel — adopted look. Do not change without being asked.
 
-1080x1920, ~18–20s, 3 related photos + bumper.
+1080x1920, ~8–12s: headline + opening sentences, no end card.
 Cairo RTL titrage (white + black outline, no box), gold-K + KOROVA top-left.
 Ken Burns on the photo, overlay static. Silent AAC. Never mux YouTube audio.
 """
@@ -34,8 +34,10 @@ DEFAULT_LOGO = _first_existing(
 
 W, H = 1080, 1920
 FPS = 30
-SLIDE_SEC = 5.4
-BUMPER_SEC = 2.2
+SLIDE_SEC = 6.0
+SOLO_SEC = 8.0  # a reel with a single slide
+BUMPER_SEC = 0.0  # end logo card; 2.2 brings it back
+MAX_BODY = 300  # characters of news text on screen (about 2 slides)
 GOLD = "#e8b422"
 WHITE = "#ffffff"
 MUTED = "#f3ead0"
@@ -297,6 +299,17 @@ def split_news(title: str, body: str) -> list[tuple[str, str]]:
     ]
 
 
+def short_body(body: str) -> str:
+    """Keep whole opening sentences, up to MAX_BODY characters."""
+    sentences = re.split(r"(?<=[.!?؟])\s+", " ".join(body.split()))
+    keep = sentences[0]
+    for sentence in sentences[1:]:
+        if len(keep) + 1 + len(sentence) > MAX_BODY:
+            break
+        keep = f"{keep} {sentence}"
+    return keep
+
+
 def render(title: str, body: str, images: list[Path], logo: Path, out: Path) -> None:
     if not images:
         raise SystemExit("need at least one --image")
@@ -305,14 +318,13 @@ def render(title: str, body: str, images: list[Path], logo: Path, out: Path) -> 
     out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="korova-news-") as tmp:
         tmp_path = Path(tmp)
-        parts = split_news(title, body)
+        parts = split_news(title, short_body(body))
+        slide_sec = SLIDE_SEC if len(parts) > 1 else SOLO_SEC
         motion = [
             (1.00, 1.12, "center"),
             (1.10, 1.00, "north"),
             (1.00, 1.10, "south"),
         ]
-        bumper = tmp_path / "bumper.png"
-        compose_bumper(logo, bumper)
         clips: list[Path] = []
         n = len(images)
         for i, (kick, text) in enumerate(parts):
@@ -323,13 +335,16 @@ def render(title: str, body: str, images: list[Path], logo: Path, out: Path) -> 
             cover(img, photo, 1.0, pan)
             compose_overlay(kick, text, logo, overlay)
             clip = tmp_path / f"clip_{i:02d}.mp4"
-            encode_kenburns(photo, overlay, clip, SLIDE_SEC, z0, z1, pan, fade_in=i > 0)
+            encode_kenburns(photo, overlay, clip, slide_sec, z0, z1, pan, fade_in=i > 0)
             clips.append(clip)
-        bump_clip = tmp_path / "clip_bumper.mp4"
-        encode_still(bumper, bump_clip, BUMPER_SEC)
-        clips.append(bump_clip)
+        if BUMPER_SEC:
+            bumper = tmp_path / "bumper.png"
+            compose_bumper(logo, bumper)
+            bump_clip = tmp_path / "clip_bumper.mp4"
+            encode_still(bumper, bump_clip, BUMPER_SEC)
+            clips.append(bump_clip)
         audio = tmp_path / "bed.m4a"
-        silent_aac(audio, SLIDE_SEC * len(parts) + BUMPER_SEC + 0.4)
+        silent_aac(audio, slide_sec * len(parts) + BUMPER_SEC + 0.4)
         concat_reel(clips, audio, out, tmp_path)
         poster = out.with_suffix(".jpg")
         run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-ss", "1.1", "-i", str(out), "-frames:v", "1", "-q:v", "3", str(poster)])

@@ -38,19 +38,19 @@ def draw_progress_bar(im, progress):
     return im
 
 CARDS = json.load(open(os.environ.get("CARDS_JSON", "cards.json"), encoding="utf-8"))
-N_INTRO = int(3.6 * FPS)
-N_CTA = int(2.8 * FPS)
+N_INTRO = int(2.0 * FPS)
+N_CTA = 0  # end screen off; int(2.8 * FPS) brings it back
 
 card_schedules = []
 for idx, it in enumerate(CARDS):
     words = len(str(it.get("talk") or "").split())
-    hold_s = max(4.5, min(5.6, 3.0 + 0.18 * words))
+    hold_s = max(2.6, min(3.2, 1.6 + 0.1 * words))
     card_schedules.append((
-        int(0.50 * FPS),
         int(0.35 * FPS),
-        int(0.30 * FPS),
-        int(0.35 * FPS),
+        int(0.25 * FPS),
         int(0.20 * FPS),
+        int(0.25 * FPS),
+        int(0.15 * FPS),
         int(hold_s * FPS),
     ))
 
