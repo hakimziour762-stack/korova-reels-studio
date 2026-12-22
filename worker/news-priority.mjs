@@ -41,11 +41,9 @@ export const SOURCES = [
   /* 🆕 v1.5 — مصادر عربية مباشرة (ماشي Google News).
      Google كيرفض IP تاع GitHub Actions بـ503 — هادو تأكدنا بلي كيخدمو (200 + items). */
   { id: "dzfoot",    kind: "media", lang: "ar", weight: 30, url: "https://www.dzfoot.com/feed" },
-  { id: "echorouk",  kind: "media", lang: "ar", weight: 28, url: "https://www.echoroukonline.com/feed" },
   { id: "echorouk-sp", kind: "media", lang: "ar", weight: 26, url: "https://www.echoroukonline.com/sport/feed" },
-  { id: "ennahar",   kind: "media", lang: "ar", weight: 26, url: "https://www.ennaharonline.com/feed" },
   { id: "ennahar-sp", kind: "media", lang: "ar", weight: 24, url: "https://www.ennaharonline.com/sport/feed" },
-  { id: "aljazeera", kind: "media", lang: "ar", weight: 26, url: "https://www.aljazeera.net/rss" },
+  { id: "france24",  kind: "media", lang: "ar", weight: 24, url: "https://www.france24.com/ar/%D8%B1%D9%8A%D8%A7%D8%B6%D8%A9/rss" },
   { id: "hespress",  kind: "media", lang: "ar", weight: 24, url: "https://www.hespress.com/sport/feed" },
   { id: "sabq-dz",   kind: "media", lang: "ar", weight: 22, url: "https://www.sabqpress.dz/feed" },
 
@@ -476,7 +474,8 @@ export function dedupe(stories) {
  */
 export async function pickTopStory({ seenIds = [], seenTitles = [], now = Date.now(), sources = SOURCES, requireImage = true } = {}) {
   const { stories, errors } = await fetchAll({ sources });
-  const deduped = dedupe(stories);
+  const OTHER = /ملاكم|كرة اليد|كرة السلة|كرة الطائرة|تنس(?![ء-ي])|[أا]لعاب القوى|جيدو|كاراتي|تايكواندو|مصارعة|سباحة|دراجات|الفروسية|رفع ال[أا]ثقال|كمال ال[أا]جسام|جمباز|الرماية|الغولف|فورمولا|اللج(?:نة|ان) ال[أا]ولمبية/;
+  const deduped = dedupe(stories.filter((s) => s.summary && !OTHER.test(`${s.title} ${s.summary}`)));
   const fresh = deduped.filter((s) => !seenIds.includes(s.url));
   const { picked, ranked, langFiltered } = pickBest(fresh, { now, seenTitles });
   const debug = {
