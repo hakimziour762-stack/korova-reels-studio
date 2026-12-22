@@ -105,16 +105,17 @@ layout = json.load(open("intro_layout.json"))
 T1 = N_INTRO / FPS
 for f in range(N_INTRO):
     t = f / FPS
+    s = t + 1.0  # logo and title visible from frame 0 (reel cover)
     z = 1.02 + 0.05 * (t / T1)
     o = cam(bgI, z).convert("RGBA")
 
-    p_lg = clamp(t / 0.35)
+    p_lg = clamp(s / 0.35)
     lg = pop(logoI, 1.0 + 0.14 * (1 - ease_back(min(p_lg * 1.4, 1))))
-    o.alpha_composite(fade(lg, ease_io(clamp(t / 0.25))), ((W - lg.width) // 2, layout["y_logo"]))
-    o.alpha_composite(fade(wordI, ease_io(clamp((t - 0.05) / 0.25))), ((W - wordI.width) // 2, layout["y_word"]))
-    o.alpha_composite(fade(epI, ease_io(clamp((t - 0.10) / 0.28))), ((W - epI.width) // 2, layout["y_ep"]))
+    o.alpha_composite(fade(lg, ease_io(clamp(s / 0.25))), ((W - lg.width) // 2, layout["y_logo"]))
+    o.alpha_composite(fade(wordI, ease_io(clamp((s - 0.05) / 0.25))), ((W - wordI.width) // 2, layout["y_word"]))
+    o.alpha_composite(fade(epI, ease_io(clamp((s - 0.10) / 0.28))), ((W - epI.width) // 2, layout["y_ep"]))
 
-    p_ttl = clamp((t - 0.14) / 0.36)
+    p_ttl = clamp((s - 0.14) / 0.36)
     dy_ttl = int(28 * (1 - ease(p_ttl)))
     o.alpha_composite(fade(ttlI, ease_io(p_ttl)), ((W - ttlI.width) // 2, layout["y_ttl"] + dy_ttl))
 

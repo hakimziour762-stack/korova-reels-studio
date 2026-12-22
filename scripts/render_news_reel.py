@@ -196,17 +196,18 @@ def _y_expr(pan: str) -> str:
     return "ih/2-(ih/zoom/2)"
 
 
-def encode_kenburns(photo: Path, overlay: Path, dest: Path, dur: float, z0: float, z1: float, pan: str) -> None:
+def encode_kenburns(photo: Path, overlay: Path, dest: Path, dur: float, z0: float, z1: float, pan: str, fade_in: bool = True) -> None:
     frames = max(2, int(round(FPS * dur)))
     fade_out = max(0.15, dur - 0.28)
     zexpr = f"{z0:.4f}+({z1:.4f}-{z0:.4f})*on/{frames}"
+    intro = "fade=t=in:st=0:d=0.22," if fade_in else ""
     vf = (
         f"[0:v]scale={W}:{H}:force_original_aspect_ratio=increase,"
         f"crop={W}:{H},"
         f"zoompan=z='min(max({zexpr},1),1.22)':x='iw/2-(iw/zoom/2)':y='{_y_expr(pan)}'"
         f":d={frames}:s={W}x{H}:fps={FPS}[kb];"
         f"[kb][1:v]overlay=0:0:shortest=1,"
-        f"fade=t=in:st=0:d=0.22,fade=t=out:st={fade_out:.2f}:d=0.26,format=yuv420p"
+        f"{intro}fade=t=out:st={fade_out:.2f}:d=0.26,format=yuv420p"
     )
     run([
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
@@ -322,7 +323,7 @@ def render(title: str, body: str, images: list[Path], logo: Path, out: Path) -> 
             cover(img, photo, 1.0, pan)
             compose_overlay(kick, text, logo, overlay)
             clip = tmp_path / f"clip_{i:02d}.mp4"
-            encode_kenburns(photo, overlay, clip, SLIDE_SEC, z0, z1, pan)
+            encode_kenburns(photo, overlay, clip, SLIDE_SEC, z0, z1, pan, fade_in=i > 0)
             clips.append(clip)
         bump_clip = tmp_path / "clip_bumper.mp4"
         encode_still(bumper, bump_clip, BUMPER_SEC)
