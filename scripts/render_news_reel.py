@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import base64
 import html
+import os
 import shutil
 import subprocess
 import tempfile
@@ -37,6 +38,7 @@ FPS = 30
 SLIDE_SEC = 6.0
 SOLO_SEC = 8.0  # a reel with a single slide
 BUMPER_SEC = 0.0  # end logo card; 2.2 brings it back
+TAIL_HOLD = max(0.0, min(1.5, float(os.environ.get("REEL_TAIL_HOLD", "0.4"))))  # ثواني زيادة فآخر سلايد
 MAX_BODY = 300  # characters of news text on screen (about 2 slides)
 GOLD = "#e8b422"
 WHITE = "#ffffff"
@@ -47,6 +49,19 @@ LATIN_FONT = "DejaVu Sans"
 
 def run(cmd: list[str]) -> None:
     subprocess.run(cmd, check=True)
+
+
+def probe_duration(path: Path) -> float:
+    """مدة الملف بالثواني حسب ffprobe (0 = تعذّر القياس)."""
+    try:
+        out = subprocess.check_output(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+             "-of", "default=nw=1:nk=1", str(path)],
+            stderr=subprocess.DEVNULL,
+        )
+        return float((out.decode().strip().splitlines() or ["0"])[0])
+    except Exception:
+        return 0.0
 
 
 def magick(*args: str) -> None:
@@ -235,18 +250,32 @@ def encode_still(img: Path, dest: Path, dur: float) -> None:
     ])
 
 
-def concat_reel(clips: list[Path], audio: Path, dest: Path, work: Path) -> None:
+def concat_reel(clips: list[Path], audio: Path, dest: Path, work: Path, expected: float = 0.0) -> None:
     lst = work / "concat.txt"
     lst.write_text("".join(f"file '{p}'\n" for p in clips), encoding="utf-8")
     silent = work / "video_only.mp4"
     run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy", str(silent)])
+    total = probe_duration(silent) or expected
+    if total <= 0:
+        raise SystemExit("REEL_TRUNCATED: تعذّر قياس مدة الفيديو بعد الدمج")
+    # 🔒 المدة محسومة من الفيديو (‑t) والصوت يتمدّد (apad).
+    #    ‑shortest كان كيقصّ الريل على طول الصوت: كان ملف الموسيقى أقصر ولا فشل الـloop، الريل كيخرج مقطوع.
     run([
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+        "-fflags", "+genpts",
         "-i", str(silent), "-i", str(audio),
-        "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-shortest",
+        "-map", "0:v:0", "-map", "1:a:0",
+        "-af", "apad",
+        "-c:v", "copy", "-c:a", "aac", "-b:a", "160k",
+        "-t", f"{total:.3f}",
+        "-video_track_timescale", "90000",
         "-movflags", "+faststart",
         str(dest),
     ])
+    final = probe_duration(dest)
+    print(f"reel duration: {final:.2f}s (video {total:.2f}s, slides {len(clips)})")
+    if final > 0 and final + 0.25 < total:
+        raise SystemExit(f"REEL_TRUNCATED: المتوقع {total:.2f}s واللي خرج {final:.2f}s — توقف التصيير")
 
 
 def split_news(title: str, body: str) -> list[tuple[str, str]]:
@@ -335,7 +364,9 @@ def render(title: str, body: str, images: list[Path], logo: Path, out: Path) -> 
             cover(img, photo, 1.0, pan)
             compose_overlay(kick, text, logo, overlay)
             clip = tmp_path / f"clip_{i:02d}.mp4"
-            encode_kenburns(photo, overlay, clip, slide_sec, z0, z1, pan, fade_in=i > 0)
+            # آخر سلايد كياخذ هضبة صغيرة (TAIL_HOLD) باش أي قصّ صغير من المنصة ما ياكلش آخر كلمة.
+            last = i == len(parts) - 1
+            encode_kenburns(photo, overlay, clip, slide_sec + (TAIL_HOLD if last else 0.0), z0, z1, pan, fade_in=i > 0)
             clips.append(clip)
         if BUMPER_SEC:
             bumper = tmp_path / "bumper.png"
@@ -344,8 +375,8 @@ def render(title: str, body: str, images: list[Path], logo: Path, out: Path) -> 
             encode_still(bumper, bump_clip, BUMPER_SEC)
             clips.append(bump_clip)
         audio = tmp_path / "bed.m4a"
-        silent_aac(audio, slide_sec * len(parts) + BUMPER_SEC + 0.4)
-        concat_reel(clips, audio, out, tmp_path)
+        silent_aac(audio, slide_sec * len(parts) + TAIL_HOLD + BUMPER_SEC + 0.4)
+        concat_reel(clips, audio, out, tmp_path, slide_sec * len(parts) + TAIL_HOLD + BUMPER_SEC)
         poster = out.with_suffix(".jpg")
         run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-ss", "1.1", "-i", str(out), "-frames:v", "1", "-q:v", "3", str(poster)])
 

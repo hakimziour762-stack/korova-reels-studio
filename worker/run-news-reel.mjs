@@ -37,6 +37,33 @@ function run(command, args) {
   });
 }
 
+async function mediaDuration(file) {
+  return new Promise((resolve) => {
+    const child = spawn("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", file], { stdio: ["ignore", "pipe", "pipe"] });
+    let out = "";
+    child.stdout.on("data", (chunk) => { out += chunk; });
+    child.on("error", () => resolve(0));
+    child.on("close", () => resolve(Number.parseFloat(out.trim()) || 0));
+  });
+}
+
+/* ملف R2 خاصو يكون بنفس حجم الملف المحلي، وإلا المنصات كتحمّل نسخة مقطوعة. */
+async function verifyUploadedVideo(url, localFile) {
+  const expected = (await stat(localFile)).size;
+  try {
+    const res = await fetch(url, { method: "HEAD", headers: { "Cache-Control": "no-cache" }, signal: AbortSignal.timeout(30000) });
+    const declared = Number(res.headers.get("content-length") || 0);
+    if (!res.ok) { console.log(`::warning::ما قدرناش نتحققو من R2 (HTTP ${res.status}) — كنكملو`); return; }
+    if (declared && declared !== expected) {
+      throw new Error(`REEL_TRUNCATED_UPLOAD: الملف المحلي ${expected} بايت وR2 كيرجع ${declared} بايت — ما ننشروش الريل`);
+    }
+    console.log(`✔ تحقق R2: ${declared || expected} بايت`);
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith("REEL_TRUNCATED_UPLOAD")) throw error;
+    console.log(`::warning::تحقق R2 تعذّر: ${error instanceof Error ? error.message : error}`);
+  }
+}
+
 async function loadSeen() {
   try {
     const raw = JSON.parse(await readFile(STATE_PATH, "utf8"));
@@ -249,18 +276,30 @@ async function renderReel(item, workDir) {
     throw new Error(`fb-bed.mp3 تالف (${info.size} بايت، لازم مئات الكيلو على الأقل). امسحو من GitHub و Upload الملف الأصلي من الكمبيوتر.`);
   }
   const mixed = path.join(workDir, "news-reel-bed.mp4");
+  const videoDuration = await mediaDuration(out);
+  if (!videoDuration) throw new Error("تعذّر قياس مدة الريل قبل إضافة الموسيقى");
+  /* 🔒 بدل ‑shortest: الصوت يتمدّد (apad) والمدة تتحكم فيها الڤيديو (‑t).
+     ‑shortest كان كيخلي طول الموسيقى يحدد طول الريل ⇒ ريلز مقطوعة على FB وIG وTikTok. */
   await run("ffmpeg", [
     "-hide_banner", "-y",
+    "-fflags", "+genpts",
     "-i", out,
     "-stream_loop", "-1", "-i", bed,
     "-map", "0:v:0", "-map", "1:a:0",
+    "-af", "apad",
     "-c:v", "copy",
     "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
-    "-shortest", "-movflags", "+faststart",
+    "-t", videoDuration.toFixed(3),
+    "-video_track_timescale", "90000",
+    "-movflags", "+faststart",
     mixed,
   ]);
+  const mixedDuration = await mediaDuration(mixed);
+  if (mixedDuration + 0.25 < videoDuration) {
+    throw new Error(`REEL_TRUNCATED: الريل ${videoDuration.toFixed(2)}s وبعد الموسيقى ولّى ${mixedDuration.toFixed(2)}s — توقفنا بلا نشر`);
+  }
   await copyFile(mixed, out);
-  console.log("موسيقى مرخّصة:", path.basename(bed));
+  console.log(`موسيقى مرخّصة: ${path.basename(bed)} — المدة النهائية ${mixedDuration.toFixed(2)}s`);
   return out;
 }
 
@@ -431,6 +470,7 @@ async function main() {
     /* 🔑 publishId فريد لكل خبر */
     const publishId = `${String(item.id).slice(0, 60)}-${Date.now().toString(36)}`;
     const stored = await uploadNewsReel(publishId, localVideo, existsSync(localPoster) ? localPoster : null);
+    await verifyUploadedVideo(stored.videoUrl, localVideo);
     const caption = newsCaption(item);
     const useBridge = !!(process.env.REELS_WORKER_URL && process.env.REELS_WORKER_KEY);
     let published;

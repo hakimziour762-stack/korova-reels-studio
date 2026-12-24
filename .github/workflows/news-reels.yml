@@ -125,6 +125,10 @@ jobs:
         env:
           NEWS_TIKTOK_HANDOFF: ${{ vars.NEWS_TIKTOK_ENABLED == '1' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish_tiktok && !inputs.force)) && '1' || '0' }}
         run: node worker/run-news-reel.mjs
+      - name: Verify the rendered reel is complete
+        if: ${{ hashFiles('news-reel.mp4') != '' }}
+        continue-on-error: true
+        run: node scripts/check-reel.mjs news-reel.mp4
       # Persist news dedup even if the independent TikTok step below fails.
       - name: Save news dedup state before TikTok
         if: ${{ hashFiles('data/news-reels-seen.json') != '' }}
